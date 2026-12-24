@@ -3,7 +3,9 @@ native = "all"
 tools = ["task.note", "task.ask", "memory.search", "doc.extract", "chart.make", "sheet.build", "sheet.calc", "figures.prove", "doc.build", "doc.pages", "deck.build"]
 skills = ["house-style", "data-insights", "client-document"]
 
+# Its conversation holds the data, the script and the report, and every turn sends it again: a report of a dozen pages took 3.8 million.
 [limits]
+tokens = 5_000_000
 spend_usd = 2.00
 
 [translations.fr]

@@ -610,6 +610,8 @@ export interface Task extends TaskSummary {
   /** For the goal of an evaluation and for the goals that replay its cases: the evaluation as it stands. */
   readonly report: EvaluationReport | null;
   readonly goal: string;
+  /** For a goal started from a Play: what the person gave it, by the name of the input. Null for any other task. */
+  readonly inputs: Readonly<Record<string, JsonValue>> | null;
   readonly result: string | null;
   readonly output: JsonValue | null;
   readonly snapshotDigest: Digest;

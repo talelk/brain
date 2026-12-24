@@ -21,6 +21,10 @@ Ask what the reader could decide differently. For each question, work it out bef
 - **How much**: the typical value and the extreme ones; what does the total become without the largest?
 - **What is odd**: values repeated, too round, split just under a threshold, a single candidate, a name that appears once with a large amount?
 
+Look inside as well as at the whole: work out each measure for each name by month, and compare every name with its own usual level. What one buyer does each December disappears in the total of all.
+
+"Nothing unusual", "stable" and "no peak" are findings too. Say them only of what the script looked at that way, and name it.
+
 Keep the five to eight findings that would change something. A list of totals is not an insight.
 
 ## 3. The script
@@ -29,8 +33,10 @@ Keep the five to eight findings that would change something. A list of totals is
 
 ## 4. The report
 
-`/out/report.md`: first the answer in five lines, then one section per finding (the title is the finding; the figures; a chart or a table; what it means; what to do), then the full tables, then the data's limits and how it was read. A redistribution keeps the same total. A cause that the data does not show is written as a possible one.
+`/out/report.md`: first the answer in five lines, then one section per finding (the title is the finding; the figures; a chart or a table; what it means; what to do), then the full tables, then the data's limits and how it was read. A redistribution keeps the same total. A cause that the data does not show is written as a possible one, and so is what "should" have been: the data says what happened, not what was allowed.
+
+The title of a chart is a sentence of the report that `figures.prove` cannot read. Give each of its numbers a name in `/out/figures.json`, and compare them before you draw it.
 
 ## 5. Prove it
 
-Run `figures.prove` with no input. It runs the script again and looks for each number of the report among the figures. `unproven` names a number the script did not give: add it to the script, or correct the report. `changed` names a figure that did not come from the script. Repeat until `"clean": true`. Then build the document (`client-document` has the way) from that same `report.md`.
+Run `figures.prove` with no input. It runs the script again and looks for each number of the report among the figures. `unproven` names a number the script did not give: add it to the script, or correct the report. `changed` names a figure that did not come from the script. Repeat until `"clean": true`. Then build the document (`client-document` has the way) from that same `report.md`, and build it again after every later change: a document older than its report is not finished. Do not keep it for the end, when little of your allowance may be left.

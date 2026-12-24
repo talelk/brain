@@ -4,6 +4,8 @@ tools = ["task.note", "task.ask", "memory.search", "news.search", "web.fetch", "
 skills = ["house-style", "sourced-research", "client-document"]
 
 [limits]
+turns = 60
+tokens = 1_000_000
 spend_usd = 2.00
 
 [translations.fr]

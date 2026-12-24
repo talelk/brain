@@ -36,6 +36,12 @@ assert code == 0 and res == {"clean": True, "expected": 6, "rows": 7, "to_comple
 # As text, which is how an earlier step's result may arrive.
 assert run({"requirements": json.dumps(asked), "register": "/out/r.xlsx"})[1]["clean"] is True
 
+# A code is one requirement wherever the analysis or the register says it stands; a reference without one is found by its words.
+register([["FON-001", "a", "oui", "couvert", "Oui", "3.1"], ["§4, TEC-002", "b", "oui", "couvert", "Oui", "3.2"], ["§5, Équipe", "c", "oui", "couvert", "Oui", "5"]])
+assert run({"requirements": [{"ref": "§3, FON-001"}, {"ref": "TEC-002"}, {"ref": "§5, équipe"}], "register": "/out/r.xlsx"})[1]["clean"] is True
+code, res = run({"requirements": [{"ref": "§3, FON-002"}, {"ref": "§5"}], "register": "/out/r.xlsx"})
+assert res["problems"] == ["no row for fon-002", "no row for §5"], res
+
 register([full[0], full[0], ["REQ-DATA-002", "a", "oui", "couvert", None, "2"], *full[3:]])
 code, res = run({"requirements": asked, "register": "/out/r.xlsx"})
 assert code == 0 and res["clean"] is False and res["problems"] == ["no row for req-data-003", "req-data-001 has several rows", "REQ-DATA-002: column E, the answer, is empty"], res

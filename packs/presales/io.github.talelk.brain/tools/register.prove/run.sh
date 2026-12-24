@@ -32,7 +32,12 @@ except Exception as e:
     fail("the workbook cannot be read: " + str(e)[:160])
 
 CODE = r"[A-Z]{1,8}(?:[-_.][A-Z]{1,8})*[-_.]?"
-norm = lambda s: re.sub(r"\s+", " ", str(s)).strip().casefold()
+
+
+def norm(ref):
+    """What a reference is found by: the code it holds, wherever it says it stands ("§3, FON-001" is FON-001), or else all its words."""
+    held = set(re.findall(r"\b[A-Z]{2,8}(?:[-_.][A-Z]{1,8})*[-_.]\d+(?:[-_.]\d+)*\b", str(ref)))
+    return re.sub(r"\s+", " ", held.pop() if len(held) == 1 else str(ref)).strip().casefold()
 
 
 # A range of codes (REQ-DATA-001 to REQ-DATA-018, REQ-DATA-001..018) asks for a row for each of them.

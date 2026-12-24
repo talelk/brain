@@ -7654,6 +7654,17 @@
           "goal": {
             "type": "string"
           },
+          "inputs": {
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "object",
+                "additionalProperties": {}
+              }
+            ]
+          },
           "result": {
             "anyOf": [
               {
@@ -8524,6 +8535,7 @@
           "handover",
           "heal",
           "id",
+          "inputs",
           "learned",
           "microUsd",
           "needs",

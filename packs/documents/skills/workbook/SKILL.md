@@ -26,4 +26,6 @@ Next month's invoice, timesheet or estimate is the last one with new values, so 
 4. An amount written in words, a period in a title or a file name says the same as the cells.
 5. `doc.pages` on the xlsx shows it as it prints: look at it.
 
+What is in `/out` goes to the person: keep the script that made the workbook in `/tmp`.
+
 Say in your result: the inputs used, the totals, what changed from the last one, and what a person must confirm before sending.

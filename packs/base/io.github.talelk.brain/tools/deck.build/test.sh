@@ -76,10 +76,30 @@ with zipfile.ZipFile(tmp + "/out/d.pptx") as z:
 made = Presentation(tmp + "/out/d.pptx")
 assert [s.slide_layout.name for s in made.slides] == ["Content", "Content"] and len({s.shapes.title.text_frame.paragraphs[0].runs[0].font.size for s in made.slides}) == 1
 
+# Texts side by side are read together: one size for the words of the cards, one for the points of both columns.
+code, out = run({"source": deck([
+    {"layout": "figures", "title": "Cards", "figures": [{"value": "1", "label": "Short"}, {"value": "2", "label": "A label with many more words than the other", "detail": "and a sentence under it that needs a smaller size"}, {"value": "3", "label": "x"}, {"value": "4", "label": "y"}]},
+    {"layout": "compare", "title": "Columns", "left": {"title": "Now", "points": ["one"]}, "right": {"title": "Then", "points": ["a", "b", "c", "d", "e"]}}])})
+assert code == 0, out
+made = Presentation(tmp + "/out/d.pptx")
+size_of = lambda slide, words: {s.text_frame.paragraphs[0].runs[0].font.size for s in slide.shapes if s.has_text_frame and s.text_frame.text.split("\n")[0] in words}
+assert len(size_of(made.slides[0], ("Short", "A label with many more words than the other", "x", "y"))) == 1 and len(size_of(made.slides[1], ("one", "a", "b", "c", "d", "e"))) == 1
+
+# The foot of a master is one line: a longer footer is said, with what it holds.
+foot = [p for p in house.slide_layouts[5].placeholders if "FOOTER" in str(p.placeholder_format.type)][0]
+foot._element.nvSpPr.nvPr.ph.set("type", "body")
+foot.left, foot.top, foot.width, foot.height = Inches(4), Inches(6.2), Inches(2), Inches(0.3)
+house.save(tmp + "/work/master.pptx")
+one = [{"layout": "points", "title": "One", "points": ["a"]}]
+code, out = run({"source": deck(one, footer="Subject"), "template": tmp + "/work/master.pptx"})
+assert code == 0 and any(s.is_placeholder and s.text_frame.text == "Subject" for s in Presentation(tmp + "/out/d.pptx").slides[0].shapes), out
+code, out = run({"source": deck(one * 2, footer="A subject told at length, with its month and its year"), "template": tmp + "/work/master.pptx"})
+assert code == 2 and out["error"].count("footer:") == 1, out
+
 # A text that does not fit is said, with the slide, and nothing is written.
 long = "far too many words for one small box " * 90
 code, out = run({"source": deck([{"layout": "figures", "title": "F", "figures": [{"value": "1", "label": long}]}, {"layout": "diagram", "title": "D", "columns": [{"nodes": [{"id": "a", "label": "A"}]}, {"nodes": [{"id": "b", "label": "B"}]}], "links": [{"from": "a", "to": "c"}]}, {"layout": "odd", "title": "x"}], "bad"), "name": "bad.pptx"})
-assert code == 2 and "slide 1" in out["problems"][0] and "characters" in out["problems"][0] and "slide 2" in out["problems"][1] and "slide 3" in out["problems"][2], out
+assert code == 2 and list(out) == ["error"] and all(x in out["error"] for x in ("slide 1", "characters", "slide 2", "slide 3")), out
 code, out = run({"source": deck([{"layout": "cover", "title": "عرض تجريبي"}, {"layout": "points", "title": "النقاط", "points": ["الأولى", "الثانية"]}], "ar")})
 assert code == 0, out
 

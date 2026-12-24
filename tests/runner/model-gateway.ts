@@ -4,9 +4,9 @@ import { afterAll } from "vitest";
 
 /**
  * A scripted model gateway on loopback (OpenAI-compatible chat completions, streamed). No model is involved: it answers each request
- * with the next step of the script, a tool call or the final text, or refuses it.
+ * with the next step of the script, a tool call or the final text, refuses it, or drops the connection after the words of `cut`.
  */
-export type Step = { tool: string; args: Record<string, unknown> } | { text: string } | { fail: string };
+export type Step = { tool: string; args: Record<string, unknown> } | { text: string } | { fail: string } | { cut: string };
 export interface Message { role: string; content?: unknown; tool_call_id?: string }
 export interface Seen { authorization: string | undefined; model: unknown; tools: string[]; path: string; messages: Message[] }
 
@@ -27,6 +27,11 @@ export async function gateway(steps: Step[]): Promise<{ baseUrl: string; seen: S
       seen.push({ authorization: request.headers.authorization, model: body.model, tools: (body.tools ?? []).map((tool) => tool.function?.name ?? ""), path: request.url ?? "", messages: body.messages ?? [] });
       if ("fail" in step) { response.writeHead(400, { "content-type": "application/json" }); response.end(JSON.stringify({ error: { message: step.fail } })); return; }
       const chunk = (choices: unknown[], extra: Record<string, unknown> = {}) => `data: ${JSON.stringify({ id: `c${seen.length}`, object: "chat.completion.chunk", created: 1, model: "main", choices, ...extra })}\n\n`;
+      if ("cut" in step) {
+        response.writeHead(200, { "content-type": "text/event-stream" });
+        response.write(chunk([{ index: 0, delta: { role: "assistant", content: step.cut }, finish_reason: null }]), () => { setTimeout(() => response.destroy(), 50); });
+        return;
+      }
       const delta = "tool" in step
         ? { role: "assistant", content: null, tool_calls: [{ index: 0, id: `call_${seen.length}`, type: "function", function: { name: step.tool, arguments: JSON.stringify(step.args) } }] }
         : { role: "assistant", content: step.text };

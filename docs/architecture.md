@@ -1182,7 +1182,7 @@ carries `asked`, the goal it was put to), each question a goal, each answer its 
   are the catalogue's (`thread.*`, `ask.*`, French and Arabic included); streaming text stays in a log with `aria-live="off"` and is announced
   once when it ends; motion is the page's `enter` and honours `prefers-reduced-motion`. TanStack AI still owns the conversation state behind
   `interaction/library.ts`; the Governor stays the authority and a decision is taken only by a person's press. **The page of a goal** is that
-  thread (`screens/Task.tsx`, `components/Cockpit.tsx`, `components/GoalAsk.tsx`): the person's goal and documents, Brain's reading, its plan,
+  thread (`screens/Task.tsx`, `components/Cockpit.tsx`, `components/GoalAsk.tsx`): the person's goal (of a Play, what they gave it: `Task.inputs`) and documents, Brain's reading, its plan,
   its work as it works, what was said on the way, what waits for the person (once, as a decision turn), what came of it, and then the
   questions put to the goal, with the composer at its foot. The proof, the cost, the limits and what the goal leaves are a side panel beside it
   (below it on a phone). The thread and the light composer are drawn by the main graph and ask for no chat code; the conversation (the
@@ -1794,7 +1794,8 @@ first attempt that needs one loads it. A library that does not load fails that a
 the infrastructure; the runner heartbeats at once without the engine, writes one line with the reason, and offers it
 again only after a restart. A sandboxed engine whose library does not load fails its attempt the same way. Neither
 library waits out a model that fails: each makes the call once more and ends, so that the attempt frees its slot and the
-Governor says when it is tried again. Claude is told not to ask the model for a title of its session.
+Governor says when it is tried again. A whole reply to that second call puts the first one's end behind it: the session
+goes on, its limits hold and its answer is the result. Claude is told not to ask the model for a title of its session.
 
 **Ending on purpose** (`engines/yields.ts`, `engines/run.ts`). An attempt is asked to end at the next turn boundary (a
 slice at 90% of its time, a drain, a change of the plan, a pause or a hand-over heard on `ack` or `renew`, every 15 s,

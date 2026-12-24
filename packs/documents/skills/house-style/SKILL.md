@@ -25,7 +25,8 @@ With none of them the tools give a light, plain look. Do not make up a logo or a
 ## Facts
 
 - Every figure, name, date and reference comes from what you were given or from something you opened in this task. What is missing is written `[TO COMPLETE: what is needed]` in the reader's language (`[À COMPLÉTER : …]`, `[يجب استكماله: …]`), never guessed.
-- The same figure is the same everywhere in the file. A total is the sum of its lines: add them up before you write it.
+- A sentence goes no further than its source. "Nobody", "all", "never", "always" and every promise ("your data stays with you", "no change on your side") are facts to be found there too: 3 late orders out of 20 are not "orders are late". Titles and closing sentences are where this slips in; write those last, and read each one against its source.
+- The same figure is the same everywhere in the file. A total is the sum of its lines: add them up before you write it. The difference of two rates is in points, not in percent.
 - An example is labelled as an example.
 
 ## What a client version never holds
@@ -40,4 +41,4 @@ Run `doc.pages` on the file. Correct every problem it names and run it again unt
 - does a diagram say what goes where and in what order, with a label on each part?
 - do the title and what is under it say the same thing?
 
-A page you have not looked at is not finished.
+A page you have not looked at is not finished, and pictures older than your last change show another file: draw and look again after it.

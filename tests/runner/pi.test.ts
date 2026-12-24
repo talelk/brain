@@ -108,6 +108,19 @@ describe("the Pi adapter", () => {
     expect((ran.events.at(-1) as { detail: string }).detail).toMatch(/of 3 turns/u);
     expect(ran.seen.length).toBeLessThanOrEqual(5);
   });
+
+  it("goes on after a reply that was cut in the middle: the answer it then writes is the result, and its limits still hold", async () => {
+    const command = (index: number): Step => ({ tool: "bash", args: { command: `echo ${index}` } });
+    const [answered, spent] = await Promise.all([
+      run("all", [command(0), { cut: "I was say" }, command(1), { text: "Done." }]),
+      run("all", [command(0), { cut: "I was say" }, ...Array.from({ length: 10 }, (_unused, index) => command(index + 1))], { maxTokens: 1_000 }),
+    ]);
+    expect(answered.events.filter((event) => event.kind === "text")).toMatchObject([{ channel: "diagnostic", text: "I was say" }, { channel: "assistant", text: "Done." }]);
+    expect(answered.events.at(-1)).toEqual({ kind: "stopped", reason: "completed" });
+    // Past its share of the tokens no tool is offered any more, and past all of them it is stopped for the limit, not for the reply that was cut.
+    expect(spent.seen.at(-1)!.tools).toEqual([]);
+    expect(spent.events.at(-1)).toMatchObject({ kind: "stopped", reason: "limit" });
+  });
 });
 
 describe("a Pi session that is reopened", () => {
