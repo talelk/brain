@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
-# Proves run.sh on temporary folders: no network and nothing outside them. It needs pandoc and, for
-# the PDF, soffice; where one is absent the check is skipped with a message (the sandbox image has both).
+# Proves run.sh on temporary folders: no network and nothing outside them. It needs pandoc and python-docx
+# and, for the PDF, soffice; where one is absent the check is skipped with a message (the sandbox image has them all).
 
 here="$(cd "$(dirname "$0")" && pwd)"
 if ! command -v pandoc >/dev/null; then echo "doc.build: skipped (pandoc is not installed here)"; exit 0; fi
+python3 -c 'import docx' 2>/dev/null || { echo "doc.build: skipped (python-docx is not installed here)"; exit 0; }
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 mkdir "$tmp/work" "$tmp/out"

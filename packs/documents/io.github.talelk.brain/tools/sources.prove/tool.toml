@@ -1,0 +1,60 @@
+description = """
+Proves the sources of a report. It opens again each address of /out/sources.json and looks there for the words quoted, then checks that \
+every mark [1] of the report is one of the sources and that each source is cited. sources.json is a list of {"id": 1, "title", "publisher", \
+"date", "url": the article's own address, "quote": 25 to 600 characters copied word for word from the page}. Case, accents and punctuation \
+do not matter. A page that needs a browser is opened with one. A page that no longer opens is a problem: use another source. Returns \
+{"clean", "sources": how many, "cited": how many of them, "problems": [text]}, or {"error": "<why>"}."""
+effect = "read"
+timeout_seconds = 175
+needs = ["bash", "python3"]
+network = ["*"]
+secrets = []
+
+[inputs.sources]
+type = "string"
+description = "The JSON list of sources, under /out. /out/sources.json when left out."
+required = false
+
+[inputs.report]
+type = "string"
+description = "The Markdown report, under /out. /out/report.md when left out."
+required = false
+
+[outputs.clean]
+type = "boolean"
+description = "True when every source opens, says the words quoted and is cited."
+required = true
+
+[outputs.sources]
+type = "integer"
+description = "How many sources there are."
+required = true
+
+[outputs.cited]
+type = "integer"
+description = "How many of them the report cites."
+required = true
+
+[outputs.problems]
+type = "array"
+items = { type = "string" }
+description = "What is wrong, at most 40."
+required = true
+
+[translations.fr]
+description = "Prouve les sources d'un rapport : rouvre chaque adresse de /out/sources.json, y cherche les mots cités, et vérifie que chaque renvoi [1] du rapport est une source et que chaque source est citée."
+
+[translations.fr.inputs.sources]
+description = "La liste JSON des sources, sous /out. /out/sources.json si omis."
+
+[translations.fr.inputs.report]
+description = "Le rapport Markdown, sous /out. /out/report.md si omis."
+
+[translations.ar]
+description = "يثبت مصادر تقرير: يعيد فتح كل عنوان في ‎/out/sources.json ويبحث فيه عن الكلمات المقتبسة، ويتحقق من أن كل إحالة [1] في التقرير مصدر وأن كل مصدر مذكور."
+
+[translations.ar.inputs.sources]
+description = "قائمة المصادر بصيغة JSON، تحت /out. ‏/out/sources.json إذا تُرك فارغًا."
+
+[translations.ar.inputs.report]
+description = "التقرير بصيغة Markdown، تحت /out. ‏/out/report.md إذا تُرك فارغًا."

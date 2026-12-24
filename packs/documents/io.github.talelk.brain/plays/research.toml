@@ -1,0 +1,67 @@
+title = "Research a subject with sources"
+description = "From a question to a sourced report: the question is split, each part is searched in the press and on official sites, and code opens every cited source again to find the words quoted."
+
+[inputs.question]
+type = "string"
+required = true
+description = "What you want to know, about which country or market and period, and what it is for."
+
+[[step]]
+id = "plan"
+agent = "researcher"
+outputs.parts = { type = "array", items = { type = "object" }, required = true }
+goal = """
+Split this question into 2 to 5 parts that can be searched separately and together answer it. Search a little first, to \
+know the names and words of the subject. Each part is an object with `title` and `goal`: what to find, the actors and \
+words to search, the languages, and where else to look.
+
+The question:
+{{question}}"""
+sample = 0
+
+[[step]]
+id = "find"
+agent = "researcher"
+for_each = "steps.plan.result.parts"
+goal = """
+Find what is known on this part of a research, as `sourced-research` says. Answer with the findings: one line a fact, with \
+its source (title, publisher, date, the article's own address) and, under it, the exact quote. End with what you searched \
+for and did not find. Write no report.
+
+The part: {{item.title}}
+{{item.goal}}
+
+The whole question, for context:
+{{question}}"""
+after = ["plan"]
+sample = 0
+
+[[step]]
+id = "report"
+agent = "researcher"
+goal = """
+Write the report that answers this question from the findings before you, as `sourced-research` says. Open again a source \
+you are not sure of; search what is missing. Save /out/report.md, /out/sources.json and, built from the report, \
+/out/report.docx, with the pictures of its pages in /out/pages.
+
+The question:
+{{question}}"""
+after = ["plan", "find"]
+verify = [
+  { file = "report.docx" },
+  { tool = "sources.prove", expect = "result.clean == true" },
+  { tool = "doc.pages", with = { source = "/out/report.docx" }, expect = "result.clean == true" },
+]
+review_by = "file-reviewer"
+max_rounds = 3
+target_score = 0.8
+
+[translations.fr]
+title = "Faire une recherche avec des sources"
+description = "D'une question à un rapport sourcé : la question est découpée, chaque partie est cherchée dans la presse et sur les sites officiels, et le code rouvre chaque source citée pour y retrouver les mots cités."
+inputs.question.description = "Ce que vous voulez savoir, sur quel pays ou marché et quelle période, et à quoi cela servira."
+
+[translations.ar]
+title = "البحث في موضوع مع المصادر"
+description = "من سؤال إلى تقرير موثّق بالمصادر: يُقسّم السؤال، ويُبحث في كل جزء في الصحافة والمواقع الرسمية، ويعيد الكود فتح كل مصدر مذكور ليجد الكلمات المقتبسة."
+inputs.question.description = "ما تريد معرفته، وعن أي بلد أو سوق وأي فترة، ولأي غرض."

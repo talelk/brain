@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "documents",
-  "description": "Finished files a person can send: slide decks, Word documents, Excel workbooks and analyses of data. A maker builds the file, code draws its pages, works out its formulas and proves its figures, and a reviewer looks at the pages. The house style is a skill to which a workspace adds its own master and letterhead.",
+  "description": "Finished files a person can send: slide decks, Word documents, Excel workbooks, analyses of data and sourced research. A maker builds the file, code draws its pages, works out its formulas, proves its figures and opens its sources again, and a reviewer looks at the pages. The house style is a skill to which a workspace adds its own master and letterhead.",
   "extensions": {
     "io.github.talelk.brain": {
       "requires": [
@@ -9,10 +9,10 @@
       ],
       "translations": {
         "fr": {
-          "description": "Des fichiers finis, prêts à envoyer : présentations, documents Word, classeurs Excel et analyses de données. Un agent fabrique le fichier, le code dessine ses pages, calcule ses formules et prouve ses chiffres, et un relecteur regarde les pages. La charte est une compétence à laquelle un espace de travail ajoute son masque et son papier à en-tête."
+          "description": "Des fichiers finis, prêts à envoyer : présentations, documents Word, classeurs Excel, analyses de données et recherches sourcées. Un agent fabrique le fichier, le code dessine ses pages, calcule ses formules, prouve ses chiffres et rouvre ses sources, et un relecteur regarde les pages. La charte est une compétence à laquelle un espace de travail ajoute son masque et son papier à en-tête."
         },
         "ar": {
-          "description": "ملفات جاهزة للإرسال: عروض تقديمية ومستندات Word ومصنّفات Excel وتحليلات بيانات. يصنع وكيل الملف، ويرسم الكود صفحاته ويحسب صيغه ويثبت أرقامه، وينظر مراجع إلى الصفحات. والهوية البصرية مهارة تضيف إليها مساحة العمل قالبها وترويستها."
+          "description": "ملفات جاهزة للإرسال: عروض تقديمية ومستندات Word ومصنّفات Excel وتحليلات بيانات وأبحاث موثّقة. يصنع وكيل الملف، ويرسم الكود صفحاته ويحسب صيغه ويثبت أرقامه ويعيد فتح مصادره، وينظر مراجع إلى الصفحات. والهوية البصرية مهارة تضيف إليها مساحة العمل قالبها وترويستها."
         }
       }
     }

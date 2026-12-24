@@ -9,12 +9,12 @@ conventions the pack files rely on, so the code that loads and runs them matches
 
 | Pack | Requires | Agents | Tools | Plays |
 |---|---|---|---|---|
-| `base` | | planner, checker, worker, workspace-builder, workspace-healer, distiller, optimizer, answerer, grill-partner, translator-fr-ar | doc.extract, doc.build, deck.build, doc.pages, chart.make, sheet.build, sheet.calc, task.create, task.note, task.ask, task.wait, memory.search, memory.propose, git.open-pr, message.send, workspace.fix, workspace.stats, goal.list, goal.get, goal.propose, goal.show, history.describe, history.search, history.read, web.fetch, web.render | hello, set-up, ask, optimize (weekly, shipped paused) |
+| `base` | | planner, checker, worker, workspace-builder, workspace-healer, distiller, optimizer, answerer, grill-partner, translator-fr-ar | doc.extract, doc.build, deck.build, doc.pages, chart.make, sheet.build, sheet.calc, task.create, task.note, task.ask, task.wait, memory.search, memory.propose, git.open-pr, message.send, workspace.fix, workspace.stats, goal.list, goal.get, goal.propose, goal.show, history.describe, history.search, history.read, news.search, web.fetch, web.render | hello, set-up, ask, optimize (weekly, shipped paused) |
 | `software-factory` | base | analyst, developer, reviewer, release-manager, triager, doc-writer, security-reviewer | github.issue-read, github.issue-comment, github.label, github.pr-status | fix-issue, build-feature, review-pull-request, dependency-check, triage-new-issues |
 | `sre` | base | sre-operator, incident-analyst, evaluator | host.status, host.logs, host.disk, host.cert-expiry, host.backup-status, http.check, host.restart, host.redeploy | keep-healthy, incident-triage, weekly-report |
 | `platform` | base | capitalizer, syncer | platform.workspaces, platform.tasks, platform.task, platform.file, platform.repeats, platform.tool-drift | capitalize, sync-tools |
 | `customer-operations` | base | router, billing-agent, technical-agent, generalist, quality-reviewer | | handle-request, improve-answers |
-| `documents` | base | file-maker, file-reviewer, data-analyst | figures.prove | make-deck, make-document, fill-workbook, analyse-data |
+| `documents` | base | file-maker, file-reviewer, data-analyst, researcher | figures.prove, sources.prove | make-deck, make-document, fill-workbook, analyse-data, research |
 | `presales` | base, documents | rfp-analyst, response-writer, solution-architect | register.prove | analyze-rfp, draft-response, tender-watch |
 | `data-engineering` | base | lineage-analyst, dbt-reviewer, data-quality-checker | | review-dbt-change, nightly-quality-check |
 | `frontend-qa` | base | browser-walkthrough, visual-reviewer | | walkthrough-after-change, regression-sweep |
@@ -171,7 +171,7 @@ own check rounds (`review_by`, `max_rounds`). A step that lists a `for_each` ste
 `after` waits for every copy and receives every copy's result in its context. An empty
 or missing list creates no copies and the step is `done` with result `skipped`.
 
-Used twice, both as `for_each = "steps.plan.result.tasks"` with `{{item.title}}` and
+Used three times. `research` searches the parts its `plan` lists; the others are both `for_each = "steps.plan.result.tasks"` with `{{item.title}}` and
 `{{item.goal}}`: in `build-feature` the items are the planner's tasks (their `agent` and
 `after` fields are ignored because the step fixes the agent), in `migrate-modules` the
 modules `legacy-analyst` lists.
@@ -322,9 +322,11 @@ docs/model.md, "Evaluation cases"): Test replays them, and a release asks for a 
 | `doc.pages` (base) | `source`* (DOCX, PPTX, XLSX or PDF under /work or /out), `folder`, `max_pages` (1 to 60), `dpi` (40 to 220), `trim` | `{"path", "count", "pages", "clean", "problems": [{"page", "what"}], "to_fill"}`; needs `soffice` and `pdftoppm` |
 | `sheet.calc` (base) | `path`* (an .xlsx under /out) | `{"path", "formulas", "clean", "values", "errors"}`; writes the results in the cells and touches nothing else; needs `soffice` with Calc |
 | `figures.prove` (documents) | `script`, `figures`, `report` (under /out; `analysis.py`, `figures.json`, `report.md`) | `{"clean", "figures", "numbers", "changed", "unproven"}`: runs the analysis again and looks up each number of the report; the sandbox image has pandas |
+| `sources.prove` (documents) | `sources`, `report` (under /out; `sources.json`, `report.md`) | `{"clean", "sources", "cited", "problems"}`: opens each source again and looks for its quote; any public host |
 | `register.prove` (presales) | `requirements`* (the analysis's), `register`* (an .xlsx under /out) | `{"clean", "expected", "rows", "to_complete", "problems"}`: a row, answered, per requirement; a range of codes asks for one each |
 | `chart.make` (base) | `data`* (CSV or JSON), `type` (bar, barh, line, pie, scatter), `name`, `title`, `x`, `y`, `xlabel`, `ylabel` | `{"png", "svg", "rows", "series"}` in /out; needs matplotlib, Arabic labels use arabic-reshaper and python-bidi |
 | `sheet.build` (base) | `data`* (CSV or JSON), `name` (path in /out), `sheet` | `{"path", "rows", "columns"}`; a styled, frozen, filtered header; needs openpyxl |
+| `news.search` (base) | `query`*, `language` (fr), `country`, `days` (1 to 3650), `max` (1 to 60, default 25), `sort` (relevance, date) | `{"query", "results": [{"title", "source", "date", "snippet", "url", "open_with"}], "unanswered"}`; hosts `news.google.com` and `www.bing.com`, no account |
 | `web.render` (base) | `url`* (https only), `max_chars` (1 to 20000, default 8000), `wait_ms` (0 to 15000, default 3000) | `{"url", "final_url", "status", "title", "text", "links": [{"text", "href"}], "truncated"}`; needs chromium and playwright in the sandbox image |
 | `osv.query` (security) | `ecosystem`*, `name`*, `version`* | `{"vulnerabilities": [{"id", "summary", "severity", "fixed_in"}]}`, the last two when OSV gives them; host `api.osv.dev` |
 | `github.issue-read`, `github.pr-status` (software-factory) | repository and number | issue or pull request state; token from secret `github`, host `api.github.com` |
@@ -338,7 +340,7 @@ skipped with a message where `pandoc`, `soffice`, matplotlib or openpyxl is miss
 
 `web.fetch`, `web.render`, `http.check` and `doc.extract` declare `needs = ["bash", "python3"]`. `web.fetch` and
 `http.check` also call `curl`, which the tool sandbox must provide. `doc.extract` has no network. A tool reaches only
-the hosts its `network` names, and none when it is left out. These three declare `network = ["*"]`, any public host,
+the hosts its `network` names, and none when it is left out. These three, and `sources.prove`, declare `network = ["*"]`, any public host,
 because reading arbitrary public addresses is what they are for: a workspace that wants fewer places its own
 `tools/<name>/tool.toml` that lists the hosts it allows. Only that file is replaced; `run.sh` and `test.sh` still
 come from the pack.
