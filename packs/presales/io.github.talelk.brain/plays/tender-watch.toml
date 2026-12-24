@@ -17,7 +17,9 @@ source at the address written there with web.fetch and max_chars 20000; when a p
 with web.render instead. If a fetch is refused or fails, say which address and why; do \
 not work around it. For \
 each fitting call, give the title, buyer, reference, submission deadline, address, and \
-one line on why it fits and the main risk. Mark each recommended, maybe or skip. List a call \
+one line on why it fits and the main risk. Mark each recommended, maybe or skip. A call that \
+fits a domain only in part (an information system bought with its equipment, say), or whose title does not settle it, \
+is a maybe: list it, a person decides. List a call \
 again only when its deadline or its documents changed, and say what changed. Report \
 only what the pages say. Begin the result with one line that names the reference of every call \
 listed, for the next run to know them; if nothing is new, say so in one line instead. If no source at all could be read, the first \

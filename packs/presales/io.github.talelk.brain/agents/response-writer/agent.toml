@@ -4,6 +4,8 @@ tools = ["doc.extract", "memory.search", "task.note", "doc.build", "chart.make",
 
 [limits]
 spend_usd = 1.00
+# A correcting round of a long response reads the draft, the findings and the tender again: 1.7 million were used for 145 pages.
+tokens = 4000000
 
 [translations.fr]
 description = "Rédige la réponse à un appel d'offres à partir de l'analyse et de la mémoire de l'espace de travail, dans la langue de l'acheteur. N'invente jamais de références, de certifications ni de prix."
