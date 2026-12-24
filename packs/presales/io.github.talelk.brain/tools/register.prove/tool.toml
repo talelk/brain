@@ -1,0 +1,65 @@
+description = """
+Proves that a register of requirements is complete: every requirement of the analysis has its row, with an answer. A reference that is a \
+range of codes (REQ-DATA-001 to REQ-DATA-018) asks for one row per code. It reads the first sheet of the workbook: the reference in \
+column A, the answer in column E, headers in row 1. Returns {"clean", "expected": how many rows are asked for at least, "rows", \
+"to_complete": answers with a mark for a person to complete, "problems": [text]}, or {"error": "<why>"}."""
+effect = "read"
+timeout_seconds = 60
+needs = ["bash", "python3"]
+network = []
+secrets = []
+
+[inputs.requirements]
+type = "array"
+items = { type = "object" }
+description = "The requirements of the analysis, each with its `ref`."
+required = true
+
+[inputs.register]
+type = "string"
+description = "The .xlsx workbook, under /out."
+required = true
+
+[outputs.clean]
+type = "boolean"
+description = "True when nothing is missing."
+required = true
+
+[outputs.expected]
+type = "integer"
+description = "How many references are asked for."
+required = true
+
+[outputs.rows]
+type = "integer"
+description = "How many rows the register has."
+required = true
+
+[outputs.to_complete]
+type = "integer"
+description = "Answers with a mark for a person to complete."
+required = true
+
+[outputs.problems]
+type = "array"
+items = { type = "string" }
+description = "What is missing or said twice, at most 60."
+required = true
+
+[translations.fr]
+description = "Prouve qu'un registre d'exigences est complet : chaque exigence de l'analyse a sa ligne, avec une réponse ; une plage de codes demande une ligne par code. Référence en colonne A, réponse en colonne E."
+
+[translations.fr.inputs.requirements]
+description = "Les exigences de l'analyse, chacune avec son `ref`."
+
+[translations.fr.inputs.register]
+description = "Le classeur .xlsx, sous /out."
+
+[translations.ar]
+description = "يثبت أن سجل المتطلبات كامل: لكل متطلب في التحليل سطره مع إجابة، ومدى الرموز يتطلب سطرًا لكل رمز. المرجع في العمود A والإجابة في العمود E."
+
+[translations.ar.inputs.requirements]
+description = "متطلبات التحليل، لكل منها `ref`."
+
+[translations.ar.inputs.register]
+description = "مصنّف ‎.xlsx تحت /out."

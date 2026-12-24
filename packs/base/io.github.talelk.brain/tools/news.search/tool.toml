@@ -1,0 +1,102 @@
+description = """
+Searches the press: articles about a subject, from the public news feeds of Google and Bing, with title, source, date, a snippet and the \
+address. It is not a search of the whole web: for a company, a law or a statistic, open the site that holds it with web.fetch. Two to six \
+plain words find more than a sentence; search again with other words, in the other languages of the subject, and by name. A result only says \
+where an article is: open it (`open_with` says with which tool, and web.render's `final_url` is then the article's own address) before you \
+use what it says. Returns {"query", "results": [{"title", "source", "date", "snippet", "url", "open_with"}], "unanswered": feeds that did not \
+answer}, or {"error": "<why>"}."""
+effect = "read"
+timeout_seconds = 60
+needs = ["bash", "python3"]
+network = ["news.google.com", "www.bing.com"]
+secrets = []
+
+[inputs.query]
+type = "string"
+description = "The words to look for. Quotes keep words together."
+required = true
+
+[inputs.language]
+type = "string"
+description = "Two letters: fr, en, ar. fr when left out."
+required = false
+
+[inputs.country]
+type = "string"
+description = "The edition to search, two capitals: TN, FR, MA. The language's largest when left out."
+required = false
+
+[inputs.days]
+type = "integer"
+description = "Only articles of the last so many days, 1 to 3650."
+required = false
+
+[inputs.max]
+type = "integer"
+description = "The most results, 1 to 60. 25 when left out."
+required = false
+
+[inputs.sort]
+type = "string"
+enum = ["relevance", "date"]
+description = "relevance or date. relevance when left out."
+required = false
+
+[outputs.query]
+type = "string"
+description = "What was looked for."
+required = true
+
+[outputs.results]
+type = "array"
+items = { type = "object" }
+description = "The articles."
+required = true
+
+[outputs.unanswered]
+type = "array"
+items = { type = "string" }
+description = "The feeds that did not answer."
+required = true
+
+[translations.fr]
+description = "Cherche dans la presse : les articles sur un sujet, d'après les flux d'actualité publics de Google et de Bing, avec titre, source, date, extrait et adresse. Ce n'est pas une recherche sur tout le web. Un résultat dit seulement où est un article : il faut l'ouvrir avant d'utiliser ce qu'il dit."
+
+[translations.fr.inputs.query]
+description = "Les mots à chercher. Les guillemets gardent des mots ensemble."
+
+[translations.fr.inputs.language]
+description = "Deux lettres : fr, en, ar. fr si omis."
+
+[translations.fr.inputs.country]
+description = "L'édition où chercher, deux capitales : TN, FR, MA. La plus grande de la langue si omis."
+
+[translations.fr.inputs.days]
+description = "Seulement les articles des derniers jours, de 1 à 3650."
+
+[translations.fr.inputs.max]
+description = "Le nombre maximal de résultats, de 1 à 60. 25 si omis."
+
+[translations.fr.inputs.sort]
+description = "relevance ou date. relevance si omis."
+
+[translations.ar]
+description = "يبحث في الصحافة: مقالات عن موضوع، من خلاصات الأخبار العامة لـ Google و Bing، مع العنوان والمصدر والتاريخ ومقتطف والعنوان الإلكتروني. ليس بحثًا في الويب كله. النتيجة تقول فقط أين المقال: يجب فتحه قبل استعمال ما يقوله."
+
+[translations.ar.inputs.query]
+description = "الكلمات المطلوب البحث عنها. تُبقي علامات الاقتباس الكلمات معًا."
+
+[translations.ar.inputs.language]
+description = "حرفان: fr أو en أو ar. ‏fr إذا تُرك فارغًا."
+
+[translations.ar.inputs.country]
+description = "النسخة التي يُبحث فيها، حرفان كبيران: TN أو FR أو MA. الأكبر في اللغة إذا تُرك فارغًا."
+
+[translations.ar.inputs.days]
+description = "مقالات آخر عدد من الأيام فقط، من 1 إلى 3650."
+
+[translations.ar.inputs.max]
+description = "أقصى عدد من النتائج، من 1 إلى 60. ‏25 إذا تُرك فارغًا."
+
+[translations.ar.inputs.sort]
+description = "relevance أو date. ‏relevance إذا تُرك فارغًا."

@@ -1,9 +1,9 @@
 description = """
-Builds a deliverable file from a Markdown file: a Word document (docx), a slide deck \
-(pptx, one slide per H2 heading), a PDF or a standalone HTML page. The source is under \
-/work or /out; the result is saved in /out under `name` (subdirectories allowed), which \
-is what the task keeps as an artifact. Arabic text is set right to left. It touches \
-nothing outside /out. Returns {"path", "format", "bytes"}, or {"error": "<why>"}."""
+Builds a document to send from a Markdown file: Word (docx), PDF or a standalone HTML page, saved in /out under `name` (subdirectories \
+allowed). Tables get a header and rules, pages are numbered, a table is not cut in the middle of a row; with "toc" the contents come first, \
+with their pages; with a "template" the document takes its letterhead, margins and styles. Place a picture with ![caption](/out/charts/x.png). \
+A diagram is a picture: a mermaid or graphviz block is refused (draw it with deck.build, bare, then doc.pages with trim). Arabic text is set \
+right to left. A slide deck is made with deck.build. It touches nothing outside /out. Returns {"path", "format", "bytes"}, or {"error": "<why>"}."""
 effect = "read"
 timeout_seconds = 180
 needs = ["bash", "python3"]
@@ -17,7 +17,7 @@ required = true
 
 [inputs.format]
 type = "string"
-description = "docx, pptx, pdf or html."
+description = "docx, pdf or html."
 required = true
 
 [inputs.name]
@@ -27,7 +27,17 @@ required = false
 
 [inputs.title]
 type = "string"
-description = "The document's or the deck's title, when the Markdown has none."
+description = "The document's title, when the Markdown has none."
+required = false
+
+[inputs.template]
+type = "string"
+description = "A Word file (.docx or .dotx) under /work or /out whose letterhead, margins, styles and colours are used. A plain light look when left out."
+required = false
+
+[inputs.toc]
+type = "boolean"
+description = "True to put the contents first, with the page of each heading."
 required = false
 
 [outputs.path]
@@ -46,31 +56,43 @@ description = "Its size."
 required = true
 
 [translations.fr]
-description = "Construit un livrable à partir d'un fichier Markdown : un document Word (docx), une présentation (pptx, une diapositive par titre H2), un PDF ou une page HTML autonome. La source est sous /work ou /out ; le résultat est enregistré dans /out sous `name` (sous-dossiers permis), ce que la tâche conserve comme artefact. Le texte arabe est écrit de droite à gauche. Rien n'est touché hors de /out. Renvoie {\"path\", \"format\", \"bytes\"}, ou {\"error\": \"<pourquoi>\"}."
+description = "Construit un document à envoyer à partir d'un fichier Markdown : Word (docx), PDF ou page HTML autonome, dans /out sous `name`. Les tableaux ont un en-tête, les pages sont numérotées ; `toc` ajoute le sommaire avec ses pages ; `template` reprend le papier à en-tête, les marges et les styles. Un schéma est une image : un bloc mermaid est refusé. Une présentation se fait avec deck.build. Le texte arabe est écrit de droite à gauche. Rien n'est touché hors de /out."
 
 [translations.fr.inputs.source]
 description = "Le fichier Markdown, sous /work ou /out."
 
 [translations.fr.inputs.format]
-description = "docx, pptx, pdf ou html."
+description = "docx, pdf ou html."
 
 [translations.fr.inputs.name]
 description = "Le chemin du fichier dans /out, finissant par l'extension du format, par exemple reports/offre.docx. Le nom de la source avec l'extension du format si omis."
 
 [translations.fr.inputs.title]
-description = "Le titre du document ou de la présentation, si le Markdown n'en a pas."
+description = "Le titre du document, si le Markdown n'en a pas."
+
+[translations.fr.inputs.template]
+description = "Un fichier Word (.docx ou .dotx) sous /work ou /out dont on reprend l'en-tête, les marges, les styles et les couleurs. Un style clair et sobre si omis."
+
+[translations.fr.inputs.toc]
+description = "Vrai pour placer le sommaire en tête, avec la page de chaque titre."
 
 [translations.ar]
-description = "يبني ملفًا جاهزًا للتسليم من ملف Markdown: مستند Word (docx) أو عرضًا تقديميًا (pptx، شريحة لكل عنوان H2) أو ملف PDF أو صفحة HTML مستقلة. يكون المصدر تحت /work أو /out، ويُحفظ الناتج في /out باسم `name` (يُسمح بمجلدات فرعية)، وهو ما تحتفظ به المهمة كمُخرَج. يُكتب النص العربي من اليمين إلى اليسار. لا يمسّ شيئًا خارج /out. يعيد {\"path\", \"format\", \"bytes\"}، أو {\"error\": \"<السبب>\"}."
+description = "يبني مستندًا جاهزًا للإرسال من ملف Markdown: ‏Word (docx) أو PDF أو صفحة HTML مستقلة، في /out باسم `name`. للجداول ترويسة، والصفحات مرقّمة؛ يضيف `toc` الفهرس مع أرقام صفحاته؛ ويأخذ `template` ترويسة الورق والهوامش والأنماط. الرسم صورة: تُرفض كتلة mermaid. يُنشأ العرض التقديمي بـ deck.build. يُكتب النص العربي من اليمين إلى اليسار. لا يمسّ شيئًا خارج /out."
 
 [translations.ar.inputs.source]
 description = "ملف Markdown، تحت /work أو /out."
 
 [translations.ar.inputs.format]
-description = "docx أو pptx أو pdf أو html."
+description = "docx أو pdf أو html."
 
 [translations.ar.inputs.name]
 description = "مسار الملف داخل /out، وينتهي بامتداد الصيغة، مثل reports/offer.docx. اسم المصدر بامتداد الصيغة إذا تُرك فارغًا."
 
 [translations.ar.inputs.title]
 description = "عنوان المستند أو العرض، إذا لم يكن في ملف Markdown عنوان."
+
+[translations.ar.inputs.template]
+description = "ملف Word (.docx أو .dotx) تحت /work أو /out تؤخذ منه الترويسة والهوامش والأنماط والألوان. مظهر فاتح بسيط إذا تُرك فارغًا."
+
+[translations.ar.inputs.toc]
+description = "صحيح لوضع الفهرس في البداية مع صفحة كل عنوان."

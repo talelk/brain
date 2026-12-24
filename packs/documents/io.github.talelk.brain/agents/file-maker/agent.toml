@@ -1,0 +1,13 @@
+description = "Makes finished files: PowerPoint decks, Word documents and Excel workbooks, from a brief and the documents given, in the workspace's house style. It looks at the pages it made before handing them over."
+native = "all"
+tools = ["task.note", "task.ask", "memory.search", "doc.extract", "web.fetch", "deck.build", "doc.build", "doc.pages", "chart.make", "sheet.build", "sheet.calc"]
+skills = ["house-style", "client-deck", "client-document", "workbook"]
+
+[limits]
+spend_usd = 2.00
+
+[translations.fr]
+description = "Fabrique des fichiers finis : présentations PowerPoint, documents Word et classeurs Excel, à partir d'un brief et des documents fournis, dans la charte de l'espace de travail. Il regarde les pages produites avant de les rendre."
+
+[translations.ar]
+description = "يصنع ملفات جاهزة: عروض PowerPoint ومستندات Word ومصنّفات Excel، انطلاقًا من طلب ومن المستندات المقدّمة، وبهوية مساحة العمل. وينظر إلى الصفحات التي صنعها قبل تسليمها."

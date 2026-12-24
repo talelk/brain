@@ -1,5 +1,5 @@
 title = "Draft a tender response"
-description = "Draft the response from the analysis and the workspace's memory, checked against the requirements by the analyst until it passes."
+description = "Draft the response from the analysis and the workspace's memory, checked against the requirements by the analyst until it passes, then make the files to submit: the Word document and the register with one row per requirement."
 
 [inputs.document]
 type = "string"
@@ -49,10 +49,44 @@ review_by = "rfp-analyst"
 max_rounds = 3
 target_score = 0.8
 
+[[step]]
+id = "files"
+agent = "file-maker"
+goal = """
+Make the files to submit from the response drafted and checked before you (its Markdown file is among the results of the \
+earlier steps; the text is below). Change none of what it promises, and add no fact.
+
+1. /out/response.docx, as `client-document` says: the whole response in its order, in the tender's language, with a cover \
+part (the tender, its buyer, the bidder), the contents, the architecture and the planning drawn as pictures from what the \
+response says of them, and its tables. The last section, what is left for the team (gaps, risks, notes), is not for the \
+buyer: leave it out of the document and save it as /out/to-complete.md.
+2. /out/register.xlsx: one sheet, one row per requirement of the analysis. Where the analysis gives a range of codes, find \
+each code with its own text in the tender {{document}} (`doc.extract`, then a script over the text) and give it its own row. \
+The columns, in this order, with headers in the tender's language: reference (exactly as the analysis or the tender writes \
+it), requirement, mandatory, status (covered, partly, to complete), answer in one or two sentences, section of the response. \
+Write it with a script from the tender's text and the response; the header frozen and filtered, long cells wrapped.
+3. The pictures of the document's pages in /out/pages. Look at every page and correct before you hand over.
+
+Requirements:
+{{steps.analyze.result.requirements}}
+
+Response:
+{{steps.draft.result}}"""
+after = ["analyze", "draft"]
+verify = [
+  { file = "response.docx" },
+  { file = "register.xlsx" },
+  { tool = "register.prove", with = { requirements = "{{steps.analyze.result.requirements}}", register = "/out/register.xlsx" }, expect = "result.clean == true" },
+  { tool = "doc.pages", with = { source = "/out/response.docx" }, expect = "result.clean == true" },
+]
+review_by = "file-reviewer"
+max_rounds = 3
+target_score = 0.8
+
 [translations.fr]
 title = "Rédiger une réponse à un appel d'offres"
-description = "Rédiger la réponse à partir de l'analyse et de la mémoire de l'espace de travail, vérifiée face aux exigences par l'analyste jusqu'à ce qu'elle passe."
+description = "Rédiger la réponse à partir de l'analyse et de la mémoire de l'espace de travail, vérifiée face aux exigences par l'analyste jusqu'à ce qu'elle passe, puis produire les fichiers à remettre : le document Word et le registre avec une ligne par exigence."
 
 [translations.ar]
 title = "صياغة رد على مناقصة"
-description = "صياغة الرد انطلاقًا من التحليل وذاكرة مساحة العمل، ويتحقق منه المحلل مقابل المتطلبات حتى يجتاز التحقق."
+description = "صياغة الرد انطلاقًا من التحليل وذاكرة مساحة العمل، ويتحقق منه المحلل مقابل المتطلبات حتى يجتاز التحقق، ثم إعداد الملفات المطلوب تسليمها: مستند Word وسجل فيه سطر لكل متطلب."

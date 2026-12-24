@@ -1,0 +1,51 @@
+title = "Make a slide deck"
+description = "From a brief and the attached documents to a PowerPoint deck a person can edit: first the storyline, then the slides, drawn and looked at page by page."
+
+[inputs.brief]
+type = "string"
+required = true
+description = "What the deck is for, for whom, what it must hold, how many slides, in which language. Attach the documents it draws on."
+
+[[step]]
+id = "storyline"
+agent = "file-maker"
+goal = """
+Write the storyline of a slide deck, not the deck itself. Read `client-deck` and every document given with the goal \
+first. For each slide: its number, its title (the message, a full sentence), its layout, and the facts and figures it \
+shows, each with the document and place it comes from. After it, list what the brief asks for that no document gives. \
+Answer with that list; build nothing.
+
+The brief:
+{{brief}}"""
+
+[[step]]
+id = "deck"
+agent = "file-maker"
+goal = """
+Make the deck of this brief from the storyline below, as `client-deck` says. Save it as /out/presentation.pptx, its \
+source as /out/deck.json and the pictures of its pages in /out/pages. Look at every page and correct it before you \
+hand it over.
+
+The brief:
+{{brief}}
+
+The storyline:
+{{steps.storyline.result}}"""
+after = ["storyline"]
+verify = [
+  { file = "presentation.pptx" },
+  { tool = "doc.pages", with = { source = "/out/presentation.pptx" }, expect = "result.clean == true" },
+]
+review_by = "file-reviewer"
+max_rounds = 3
+target_score = 0.8
+
+[translations.fr]
+title = "Créer une présentation"
+description = "D'un brief et des documents joints à une présentation PowerPoint modifiable : d'abord le fil, puis les diapositives, dessinées et regardées page par page."
+inputs.brief.description = "À quoi sert la présentation, pour qui, ce qu'elle doit contenir, combien de diapositives, dans quelle langue. Joindre les documents dont elle part."
+
+[translations.ar]
+title = "إنشاء عرض تقديمي"
+description = "من طلب والمستندات المرفقة إلى عرض PowerPoint قابل للتعديل: التسلسل أولًا ثم الشرائح، تُرسم ويُنظر إليها صفحة صفحة."
+inputs.brief.description = "الغرض من العرض ولمن وما يجب أن يتضمنه وعدد الشرائح واللغة. أرفق المستندات التي ينطلق منها."

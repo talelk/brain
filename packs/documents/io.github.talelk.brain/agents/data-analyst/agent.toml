@@ -1,0 +1,13 @@
+description = "Analyses a file of data and reports what matters, who, with whom, when and how much, with charts and full tables. Every figure comes from a script that Brain runs again."
+native = "all"
+tools = ["task.note", "task.ask", "memory.search", "doc.extract", "chart.make", "sheet.build", "sheet.calc", "figures.prove", "doc.build", "doc.pages", "deck.build"]
+skills = ["house-style", "data-insights", "client-document"]
+
+[limits]
+spend_usd = 2.00
+
+[translations.fr]
+description = "Analyse un fichier de données et en dit l'essentiel : qui, avec qui, quand et combien, avec graphiques et tableaux complets. Chaque chiffre vient d'un script que Brain exécute de nouveau."
+
+[translations.ar]
+description = "يحلّل ملف بيانات ويقول أهم ما فيه: من ومع من ومتى وكم، مع مخططات وجداول كاملة. كل رقم مصدره نص برمجي يعيد Brain تشغيله."

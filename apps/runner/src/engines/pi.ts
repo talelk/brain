@@ -191,7 +191,7 @@ export class PiEngine implements EngineAdapter {
         [PROVIDER]: {
           name: "Brain model gateway", baseUrl: spec.model.baseUrl, api: "openai-completions", apiKey: spec.model.token,
           models: [{
-            id: spec.model.name, name: spec.model.name, reasoning: true, input: spec.images && spec.images.length > 0 ? ["text", "image"] : ["text"],
+            id: spec.model.name, name: spec.model.name, reasoning: true, input: spec.seesPictures || (spec.images && spec.images.length > 0) ? ["text", "image"] : ["text"],
             cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, contextWindow: windowOf(spec), maxTokens: spec.limits.maxOutputTokens ?? (spec.limits.maxTokens > 0 ? Math.min(spec.limits.maxTokens, MAX_REPLY_TOKENS, Math.max(8192, spec.limits.maxTokens - 4096)) : MAX_REPLY_TOKENS),
           }],
         },

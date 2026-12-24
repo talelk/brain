@@ -1,0 +1,77 @@
+description = """
+Proves the figures of a report. It runs the analysis script again on the data kept in /out and compares what it gives with the figures \
+file; then it looks for each number the report says among those figures (rounded values, percentages and thousands or millions are \
+recognised; years, dates and counts up to ten are not looked for). The script must read its data from /out, write the figures file, and \
+finish within 150 seconds with no network; it may use pandas and openpyxl. It leaves /out as it was. Returns {"clean", "figures": how many, \
+"numbers": how many the report says, "changed": [{"figure", "was", "now"}], "unproven": [{"line", "number", "in"}]}, or {"error": "<why>"}."""
+effect = "read"
+timeout_seconds = 180
+needs = ["bash", "python3"]
+network = []
+secrets = []
+
+[inputs.script]
+type = "string"
+description = "The Python script, under /out. /out/analysis.py when left out."
+required = false
+
+[inputs.figures]
+type = "string"
+description = "The JSON file the script writes, under /out. /out/figures.json when left out."
+required = false
+
+[inputs.report]
+type = "string"
+description = "The Markdown report, under /out. /out/report.md when left out."
+required = false
+
+[outputs.clean]
+type = "boolean"
+description = "True when every figure came out the same and every number of the report is one of them."
+required = true
+
+[outputs.figures]
+type = "integer"
+description = "How many figures the script gives."
+required = true
+
+[outputs.numbers]
+type = "integer"
+description = "How many numbers of the report were looked for."
+required = true
+
+[outputs.changed]
+type = "array"
+items = { type = "object" }
+description = "The figures the script gives differently, at most 30."
+required = true
+
+[outputs.unproven]
+type = "array"
+items = { type = "object" }
+description = "The numbers of the report that no figure backs, at most 40."
+required = true
+
+[translations.fr]
+description = "Prouve les chiffres d'un rapport : exécute de nouveau le script d'analyse sur les données gardées dans /out, compare les chiffres obtenus, puis cherche chaque nombre du rapport parmi eux. Laisse /out tel quel."
+
+[translations.fr.inputs.script]
+description = "Le script Python, sous /out. /out/analysis.py si omis."
+
+[translations.fr.inputs.figures]
+description = "Le fichier JSON écrit par le script, sous /out. /out/figures.json si omis."
+
+[translations.fr.inputs.report]
+description = "Le rapport Markdown, sous /out. /out/report.md si omis."
+
+[translations.ar]
+description = "يثبت أرقام تقرير: يعيد تشغيل نص التحليل على البيانات المحفوظة في /out ويقارن الأرقام الناتجة، ثم يبحث عن كل رقم في التقرير ضمنها. يترك /out كما كان."
+
+[translations.ar.inputs.script]
+description = "نص Python البرمجي، تحت /out. ‏/out/analysis.py إذا تُرك فارغًا."
+
+[translations.ar.inputs.figures]
+description = "ملف JSON الذي يكتبه النص البرمجي، تحت /out. ‏/out/figures.json إذا تُرك فارغًا."
+
+[translations.ar.inputs.report]
+description = "التقرير بصيغة Markdown، تحت /out. ‏/out/report.md إذا تُرك فارغًا."

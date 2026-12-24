@@ -559,6 +559,9 @@ skills/verify-before-review/SKILL.md      # frontmatter: name (the folder's), de
 skills/verify-before-review/scripts/...   # optional, with references/ and assets/
 ```
 
+A file of `assets/` may be of any kind (a slide master, a letterhead, a logo): Brain reads nothing of it. Every other file of a skill
+is text.
+
 An agent lists the skills it is given (`skills = ["verify-before-review"]`); it needs
 `native = "read"` or `"all"`, since a skill is files it reads. Brain puts them read-only at
 `/work/.workspace/skills/<name>/` and names each, with its description and where its
@@ -754,7 +757,7 @@ engine carries images; the decision is a table:
 | The model says `images = true` | Engine | The agent gets |
 |---|---|---|
 | no | any | the words of the picture through `doc.extract`, and a line that there is an image it cannot see, with the reason |
-| yes | Pi (`pi`) | the pictures, as image parts of its first message (the model is registered as taking images) |
+| yes | Pi (`pi`) | the pictures, as image parts of its first message, and those it opens itself (the model is registered as taking images) |
 | yes | Claude (`claude`) | the pictures, as image blocks of its first message |
 | yes | an ACP agent (`opencode`, `codex`) | the pictures, as image blocks of the prompt, only if the agent says `promptCapabilities.image` at `initialize`; else as for "no" |
 | yes | the fixture (tests only) | the pictures, which it counts (`FIXTURE see`) |
@@ -768,7 +771,7 @@ window; one past a limit is named to the agent as one it cannot see, with the re
 while an attempt runs (a direction) and pictures inside Word and PowerPoint files are not sent as pictures: they are read with
 `doc.extract`. The model gateway never sends an image to a model that did not declare `images = true`, whatever the order of the models: a call that holds one is
 tried on the models that declared it first, and on every other model with a short text in the picture's place (an engine's own `read` of an
-image file puts a picture in the conversation; Claude does, Pi leaves it out for a model registered as text only), so the work goes on without it
+image file puts a picture in the conversation; Claude does, and Pi does for a model that declares it, so an agent looks at the pages it made and a reviewer at the pages it checks), so the work goes on without it
 instead of failing. Images are sent again with every turn of a long conversation: that is why they are few and small.
 
 **On the goal's page.** The image is shown in the preview of the document, with a short text alternative: its name and, when an

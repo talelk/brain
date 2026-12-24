@@ -1,4 +1,5 @@
 import git from "isomorphic-git";
+import { casPath } from "../../apps/governor/src/trust/artifacts";
 import { activeManifest } from "../../apps/governor/src/workspace/store";
 import fs from "node:fs";
 import { join } from "node:path";
@@ -95,10 +96,17 @@ describe("documents", () => {
     }
     await expect(write([{ path: "docs/.gitkeep", content: "" }])).resolves.toBeTruthy();
     await expect(write([{ path: "agents/x/agent.toml", content: b64("x"), encoding: "base64" }])).rejects.toMatchObject({ code: "INVALID_INPUT" });
+    await expect(write([{ path: "skills/house/scripts/run.sh", content: b64("x"), encoding: "base64" }])).rejects.toMatchObject({ code: "INVALID_INPUT" });
     await expect(write([{ path: "agents/x/agnet.toml", content: "x" }])).rejects.toMatchObject({ code: "INVALID_INPUT" });
     await expect(write([{ path: "docs", content: "x" }])).rejects.toMatchObject({ code: "INVALID_INPUT" });
     expect(fs.existsSync(join(dir(), "..", "outside.md"))).toBe(false);
     expect((await git.log({ fs, dir: dir() }))[1]?.oid).toBe(head);
+  });
+
+  it("takes the bytes of a skill's template, and gives the agent those bytes", async () => {
+    await write([{ path: "skills/house/SKILL.md", content: "---\nname: house\ndescription: The house look.\n---\n\nStart from assets/master.pptx.\n" }, { path: "skills/house/assets/master.pptx", content: b64(PNG), encoding: "base64" }]);
+    const held = activeManifest(harness.governor.gov, workspaceId).skills?.["house"]?.files.find((file) => file.path === "assets/master.pptx");
+    expect(new Uint8Array(fs.readFileSync(casPath(harness.dataDir, held!.digest)))).toEqual(PNG);
   });
 
   it("enforces the size limits on the server: 5 MB a file, 20 MB an upload", async () => {

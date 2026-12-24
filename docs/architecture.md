@@ -65,7 +65,7 @@ scripts/       brain.ts (`pnpm brain`: start, stop, status, logs, runner, backup
                brain-client.ts (the operator scripts' API client), deploy-demo.sh, and the operator's commands
                (`pnpm ops`, below): ops.sh, ops.ts, schema-indexes.ts, on-host.sh
 deploy/        the sandbox images; demo/ (the demo host's compose file, maintenance page, backup scripts and units)
-packs/         base, software-factory, sre, platform, customer-operations, presales, data-engineering,
+packs/         base, software-factory, sre, platform, customer-operations, documents, presales, data-engineering,
                frontend-qa, security, modernization, ai-factory
 tests/         unit/ (pure), core/ (governor + fixture runner in-process), runner/ (the runner against a fake
                Governor), e2e/ (real runner and Governor), browser/, fixtures/
@@ -626,7 +626,7 @@ and `osd`) reads images, a PDF with no text layer (`pdftoppm -scale-to 2200`, at
 makes the picture upright, grey and contrasted, tesseract runs with `OMP_THREAD_LIMIT=1` inside a 95 second budget. `[[model]] images = true` is the one declaration of vision: the
 offer's `ModelRoute.images` carries it; the runner (`images.ts`: `imageDelivery`, the decision table of model by engine, and `chooseImages`, the count and size limits) places the copies
 under `<state>/images/` and gives `EngineSessionSpec.images` (paths, not bytes, so the sandbox frame stays small and an agent with `native = "none"` has them too) to Pi (`prompt(text, {images})`,
-the model registered as taking images), Claude (a one-message input stream with image blocks) and an ACP agent (image content blocks, only when `initialize` answered
+the model registered as taking images, so that a picture its `read` tool opens is shown to it as well), Claude (a one-message input stream with image blocks) and an ACP agent (image content blocks, only when `initialize` answered
 `promptCapabilities.image`; the engine's `probe` says so). The gateway tries, for a call that holds an image part (`callHoldsImages`: messages and tool results, never a tool call's arguments), the models that declared it first, and sends every other model the call with each picture replaced by a short text (`withoutImages`), so a conversation that came to hold a picture goes on.
 
 `file.write` (up to 200 files, 500 removals) and `file.delete` (up to 500 paths) take several paths and make one commit; a copy or a move of files and folders in the Files tab is one such commit. A `file.write` file is text, or
