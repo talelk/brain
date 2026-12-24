@@ -596,7 +596,8 @@ workspace's history it was taken from (see Searching the history); an admin acce
 the `sources` key (a list of `goal:<id>`, `event:<attempt>:<n>` or `check:<n>`, at most ten, each checked to be a record of this
 workspace that the proposing agent could read), and `memory.search` gives them back with the entry. A memory entry is the cache and the index of what the
 history holds: it says what was concluded, and its sources are the way back to what was actually said.
-`memory.search` finds only the workspace's own entries and documents. Only a platform workspace
+`memory.search` answers with the part of each entry that matches the words; asked for exactly an entry's name (a document's path), it
+gives that one first, and whole. It finds only the workspace's own entries and documents. Only a platform workspace
 reads another workspace's files, memory included (see The platform workspace).
 
 Accepting a proposal is written down as the format's trust record: `generated` names the agent and
@@ -939,9 +940,9 @@ beyond words, so the same record gives the same text.
 
 | Part | What it holds |
 |---|---|
-| Required | The goal, what done means, the findings of earlier checks and of earlier calls, the answers to its questions, what people said to the goal, and the form of the final answer. None of it is ever cut |
+| Required | The goal, what done means, the findings of earlier checks and of earlier calls, the answers to its questions, what people said to the goal, today's date in the workspace's time zone, and the form of the final answer. None of it is ever cut |
 | Earlier work | The results of the tasks it waits for share 48,000 characters, each at least 4,000: short ones are whole, longer ones are cut. Every note of Brain's and the newest 20 notes of agents. For a check, the result under it (12,000 characters; a goal's check shares 60,000 among its tasks) and its first 60 calls |
-| Knowledge | The three entries of memory and documents whose words best match the task's title and goal, a part of each; `memory.search` finds more |
+| Knowledge | The three entries of memory and documents whose words best match the task's title and goal, a part of each; `memory.search` finds more, and gives an entry whole when it is asked for its name |
 | The workspace | A plan and a set-up are given its agents, tools and Plays; work whose agent adds sub-tasks (`task.create`), its agents; any other attempt none of them (its own tools come with their forms) |
 
 **Nothing is lost by being left out.** An agent that reads files finds what was cut, whole, under

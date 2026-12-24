@@ -15,7 +15,7 @@ let slug: string;
 let driver: Driver;
 /** A memory entry as the workspace holds it: an Open Knowledge Format concept. */
 const entry = (title: string, body: string): string => `---\ntype: Reference\ntitle: ${title}\n---\n\n${body}\n`;
-const play = 'title = "Learn"\n[[step]]\nid = "learn"\nagent = "scholar"\ngoal = "Learn."\n';
+const files = { agents: { scholar: { tools: ["memory.search", "memory.propose"] } }, plays: { learn: 'title = "Learn"\n[[step]]\nid = "learn"\nagent = "scholar"\ngoal = "Learn."\n' } };
 /** Runs one attempt of the scholar with these tool calls and returns their answers. */
 async function ask(calls: Array<[string, object]>, workspace = workspaceId): Promise<unknown[]> {
   const answers: unknown[] = [];
@@ -28,7 +28,6 @@ const found = (answer: unknown): string[] => (answer as { output: { results: Arr
 
 beforeAll(async () => {
   harness = await createHarness();
-  const files = { agents: { scholar: { tools: ["memory.search", "memory.propose"] } }, plays: { learn: play } };
   ({ workspaceId, slug } = await makeWorkspace(harness, "Library", {
     ...files,
     memory: {
@@ -53,6 +52,19 @@ describe("memory", () => {
     expect(found(nothing)).toEqual([]);
     expect(found(limited)).toHaveLength(2);
     expect(bad).toMatchObject({ state: "failed" });
+  });
+
+  it("memory.search with an entry's own name gives that entry whole, and never an evaluation case", async () => {
+    const desk = await makeWorkspace(harness, "Desk", { ...files, memory: {
+      "opening-hours": entry("The desk", `${"The desk is staffed. ".repeat(60)}\n\nClosed on 14 January.`),
+      "golden-answer": '---\ntype: Evaluation\ntitle: A test\n---\n\n```toml\ndescription = "Says when."\nkind = "unusual"\nagent = "scholar"\ngoal = "Say when."\n```\n',
+    } });
+    const [named, words, test] = await ask([["memory.search", { query: "opening-hours" }], ["memory.search", { query: "desk staffed" }], ["memory.search", { query: "golden-answer" }]], desk.workspaceId);
+    const text = (answer: unknown): string => (answer as { output: { results: Array<{ text: string }> } }).output.results[0]!.text;
+    expect(found(named)).toEqual(["opening-hours"]);
+    expect(text(named)).toMatch(/^The desk is staffed\.[\s\S]*Closed on 14 January\.$/u);
+    expect(text(words)).not.toContain("14 January");
+    expect(found(test)).toEqual([]);
   });
 
   it("an agent proposes an entry; nothing is saved until an admin accepts it, which commits the file and makes it searchable", async () => {
@@ -110,7 +122,7 @@ describe("memory", () => {
   });
 
   it("a workspace never reads another workspace's memory", async () => {
-    const other = await makeWorkspace(harness, "Elsewhere", { agents: { scholar: { tools: ["memory.search", "memory.propose"] } }, plays: { learn: play } });
+    const other = await makeWorkspace(harness, "Elsewhere", files);
     expect(found((await ask([["memory.search", { query: "refund staging deploy" }]], other.workspaceId))[0])).toEqual([]);
     expect(found((await ask([["memory.search", { query: "welcome tests" }]], other.workspaceId))[0])).toEqual(["welcome"]);
   });

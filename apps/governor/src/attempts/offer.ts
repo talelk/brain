@@ -148,6 +148,8 @@ function contextOf(subject: Subject, review: NonNullable<Offered["review"]>, res
   return { ...told, record, context: { ...context, ...(referenced.length > 0 ? { referenced } : {}) } };
 }
 
+const dateIn = (timeZone: string, at: number): string => new Intl.DateTimeFormat("en-GB", { timeZone, weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(at);
+
 /** Builds the offer of an attempt that was just given to a runner, and notes on the attempt which stored bytes it names. */
 export function buildOffer(gov: Gov, attempt: AttemptRow): JobOffer {
   const { db } = gov;
@@ -180,7 +182,7 @@ export function buildOffer(gov: Gov, attempt: AttemptRow): JobOffer {
   const mocks = mocksOf(gov, task);
   return {
     attemptId: attempt.id, fence: attempt.fence, kind: attempt.kind, workspaceId: attempt.workspace_id, offerExpiresAt: attempt.offer_expires_at_ms ?? 0, reserve: payload.reserve as Size,
-    task: { id: task.id, title: task.title, goal: task.goal, round: task.round, findings, ...(declared ? { outputSchema: fieldSchema(declared, "outputs") } : {}), ...(whole ? { goalCheck: true as const } : {}), ...(payload.followUp ? { followUp: true as const } : {}) },
+    task: { id: task.id, title: task.title, goal: task.goal, round: task.round, today: dateIn(manifest.timezone, gov.clock.nowMs()), findings, ...(declared ? { outputSchema: fieldSchema(declared, "outputs") } : {}), ...(whole ? { goalCheck: true as const } : {}), ...(payload.followUp ? { followUp: true as const } : {}) },
     ...(kept.length > 0 ? { kept } : {}), context,
     snapshotDigest: task.snapshot_digest,
     agent: {

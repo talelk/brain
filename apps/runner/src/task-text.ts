@@ -42,12 +42,12 @@ function toolCalls(calls: readonly OfferToolCall[], left: number): string {
  * Where the agent is, and what is kept: only the project folders under `/work` (as changes) and the files in `/out` (as results) outlive the attempt,
  * and a reviewer sees nothing else. A file written anywhere else, `/work` itself included, is lost with the attempt's sandbox.
  */
-function environment(paths: AttemptPaths, projects: number, network: string): string {
+function environment(paths: AttemptPaths, projects: number, network: string, today: string): string {
   const work = paths.work
     ? projects > 0 ? `${paths.work}/<project> are the project folders; changes to them are kept and shown to the reviewer.` : `${paths.work} is empty: this task has no project folder, and a file written there is lost when the attempt ends.`
     : "There is no working copy for this task.";
   const own = paths.workspace ? ` ${paths.workspace} is a read-only copy of this workspace's own definition (manifest.json with every agent, tool, Play, limit and project as parsed; brain.toml and each agent.toml, tool.toml and Play as written; agents/<name>/prompt.md; tools/<name>/; memory/; docs; schemas/ with the form of each definition file); read it for questions about the workspace's files; nothing written there is kept.` : "";
-  return `# Where you are\n${work}${own}${network} ${paths.out} is where every file to keep as a result goes (a report, a plan, a list); the reviewer and the person read it from there. The task text above and your tools hold everything else you need. Do not search or list the rest of the file system (\`/\`, \`/state\`, \`/app\`): it holds nothing of this task and only fills your context. Brain checks the files your answer says you saved: never claim work you did not do. If you cannot do this task with the tools and folders you have, start your answer with \`BLOCKED:\` and the reason; that is a valid answer, and it goes back to be fixed.`;
+  return `# Where you are\n${work}${own}${network} ${paths.out} is where every file to keep as a result goes (a report, a plan, a list); the reviewer and the person read it from there. The task text above and your tools hold everything else you need. Do not search or list the rest of the file system (\`/\`, \`/state\`, \`/app\`): it holds nothing of this task and only fills your context. Brain checks the files your answer says you saved: never claim work you did not do. If you cannot do this task with the tools and folders you have, start your answer with \`BLOCKED:\` and the reason; that is a valid answer, and it goes back to be fixed. Today is ${today}.`;
 }
 
 /**
@@ -154,7 +154,7 @@ export function resumeNote(offer: JobOffer, paths: AttemptPaths, restored: Resto
   const { answers, outcome } = offer.context;
   const means = outcome ? doneMeans(offer, outcome) : undefined;
   return [
-    "This session was reopened from where it was last saved: it was interrupted, or something happened since. Go on with the same task.",
+    `This session was reopened from where it was last saved: it was interrupted, or something happened since. Today is ${offer.task.today}. Go on with the same task.`,
     `${paths.work && offer.projects.length > 0 ? `The working copy (${paths.work}) and ${paths.out}` : paths.out} hold what was saved. The files may be ahead of what you remember (look at \`git status\` in a project before you edit it), and the last things you did may be missing from this session: check the record below before you repeat anything. ${DO_NOT_REPEAT}`,
     ...(findings.length > 0 ? [`# Findings so far\n${findings.map((finding, index) => `${index + 1}. ${finding}`).join("\n")}`] : []),
     // What may be new since the session was saved: directions, what done means, results of the tasks this one waits for, the shared board and the answers.
@@ -186,7 +186,7 @@ function board({ notes, olderNotes }: JobOffer["context"], paths: AttemptPaths):
 }
 /** The parts of memory that best match the task's words: found by Brain, so to be checked like anything else read. */
 function remembered(offer: JobOffer): string {
-  const search = offer.agent.tools.includes("memory.search") ? " Search with memory.search for more." : "";
+  const search = offer.agent.tools.includes("memory.search") ? " Each is a part of its entry: memory.search with the name in brackets gives that entry whole, with other words it finds more." : "";
   return `# From this workspace's memory\nFound by the words of this task: check that an entry applies before you rely on it.${search}\n${(offer.context.memory ?? []).map((entry) => `- ${entry.title} (${entry.name}): ${entry.text.replace(/\s+/gu, " ").trim()}`).join("\n")}`;
 }
 const SIZES = ["bytes", "KB", "MB"] as const;
@@ -255,7 +255,7 @@ export function composeTask(offer: JobOffer, paths: AttemptPaths, patches: Reado
       return `## ${candidate ? "Candidate" : "Result"} ${entry.attemptId} (by agent ${entry.agent})\n### Result\n${entry.result}${cutMark(entry.cut, paths)}\n### Recorded tool calls\n${toolCalls(entry.toolCalls, entry.callsLeft ?? 0)}\n### Changes\n${diff}${kept}`;
     }).join("\n\n")}`);
   }
-  parts.push(environment(paths, offer.projects.length, reachable(offer)));
+  parts.push(environment(paths, offer.projects.length, reachable(offer), offer.task.today));
   if (paths.skills) parts.push(`# Skills\nProcedures for this work. Before you do what one is for, read its SKILL.md and follow it; its other files are beside it.\n${offer.skills.map((skill) => `- ${skill.name} (${paths.skills}/${skill.name}/SKILL.md): ${skill.description.replace(/\s+/gu, " ")}`).join("\n")}`);
   if (modelCommands(offer)) parts.push(MODEL_IN_COMMANDS);
   if (offer.projects.length > 0 && paths.work) parts.push(`# Working copy\n${offer.projects.map((project) => `- ${project.name}: ${paths.work}/${project.name} (branch ${project.branch})`).join("\n")}\nFiles to keep as results go in ${paths.out}.`);

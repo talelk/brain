@@ -144,9 +144,10 @@ export interface JobOffer {
   readonly reserve: Size;
   /**
    * `outputSchema`: for the work of a Play step that declares `outputs`, what its final answer must be. `goalCheck`: this check judges the
-   * whole goal against its outcome. `followUp`: this plan adds the tasks that a goal check found missing.
+   * whole goal against its outcome. `followUp`: this plan adds the tasks that a goal check found missing. `today`: the date where the
+   * workspace is, in words.
    */
-  readonly task: { readonly id: string; readonly title: string; readonly goal: string; readonly round: number; readonly findings: ReadonlyArray<string>; readonly outputSchema?: JsonSchema; readonly goalCheck?: true; readonly followUp?: true };
+  readonly task: { readonly id: string; readonly title: string; readonly goal: string; readonly round: number; readonly today: string; readonly findings: ReadonlyArray<string>; readonly outputSchema?: JsonSchema; readonly goalCheck?: true; readonly followUp?: true };
   /** For a new round of work by an agent that writes files: what the round before kept in `/out`, put back there. */
   readonly kept?: ReadonlyArray<NamedBlob>;
   readonly context: {
