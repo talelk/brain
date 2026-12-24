@@ -3,7 +3,9 @@ native = "all"
 tools = ["task.note", "task.ask", "memory.search", "doc.extract", "web.fetch", "deck.build", "doc.build", "doc.pages", "chart.make", "sheet.build", "sheet.calc"]
 skills = ["house-style", "client-deck", "client-document", "workbook"]
 
+# The files of a tender (a long document, its pictures and a register) and a workbook of 350 formulas each took about 1.8 million, or were cut there.
 [limits]
+tokens = 5_000_000
 spend_usd = 2.00
 
 [translations.fr]
