@@ -81,6 +81,10 @@ def to_pdf(path):
     return made
 
 
+# A cell that holds an amount, with its sign and its unit: 1 234 567, -12,5 %, 9 000 TND.
+AMOUNT = re.compile(r"[~≈<>±+−–-]?\s?\d[\d\s.,]*(?:%|€|\$|£|[^\W\d]{1,5})?$")
+
+
 def finish(path, toc):
     """The look of a document someone sends: tables with a header and rules, numbered pages, contents with their pages."""
     from docx import Document
@@ -88,6 +92,7 @@ def finish(path, toc):
     from docx.oxml import OxmlElement
     from docx.oxml.ns import qn
     from docx.shared import Cm, Pt, RGBColor
+    from docx.text.paragraph import Paragraph
     doc = Document(path)
     # Without a letterhead nothing says the size of the page: A4.
     for section in doc.sections:
@@ -153,13 +158,23 @@ def finish(path, toc):
     section = doc.sections[0]
     page = int((section.page_width - section.left_margin - section.right_margin) / 635)
 
-    def widths(table):
-        """Columns as wide as what they hold: a code stays on one line, the long text takes the rest of the page."""
-        rows = [[cell.text for cell in row.cells] for row in table.rows]
+    # A number is never cut by the end of a line: 1 234 567, 12,5 %.
+    for piece in doc.element.body.iter(qn("w:t")):
+        piece.text = re.sub(r"(?<=\d) (?=\d{3}(?!\d)|%)", "\u00a0", piece.text or "")
+
+    def columns(table):
+        """Columns as wide as what they hold: a code or an amount stays on one line, the long text takes the rest of the page. Amounts are aligned on their last digit."""
+        rows = [[cell.text.strip() for cell in row.cells] for row in table.rows]
         count = len(table._tbl.tblGrid.findall(qn("w:gridCol")))
         if not rows or count < 2 or any(len(row) != count for row in rows):
             return
-        word = [max(len(w) for row in rows for w in (row[c].split() or [""])) for c in range(count)]
+        # The first column names the row, whatever it holds.
+        amounts = [c > 0 and any(AMOUNT.match(row[c]) for row in rows[1:]) and all(AMOUNT.match(row[c]) or row[c] in ("", "-", "–", "—") for row in rows[1:]) for c in range(count)]
+        for row in table.rows:
+            for cell, amount in zip(row.cells, amounts):
+                for p in cell.paragraphs if amount else ():
+                    p.alignment = WD_ALIGN_PARAGRAPH.LEFT if rtl else WD_ALIGN_PARAGRAPH.RIGHT
+        word = [max(len(w) for row in rows for w in re.split(r"[ \t\n]+", row[c])) for c in range(count)]
         long = [max(len(row[c]) for row in rows) for c in range(count)]
         least = [min(110 * w + 260, page // 2) for w in word]
         wants = [min(100 * n + 260, page) for n in long]
@@ -170,7 +185,7 @@ def finish(path, toc):
             more = [max(w - l, 0) for w, l in zip(wants, least)]
             share = min(1, spare / sum(more)) if sum(more) else 0
             got = [int(l + m * share) for l, m in zip(least, more)]
-            got[max(range(count), key=lambda c: long[c])] += page - sum(got)
+            got[max(range(count), key=lambda c: (not amounts[c], long[c]))] += page - sum(got)
         for column, width in zip(table._tbl.tblGrid.findall(qn("w:gridCol")), got):
             column.set(qn("w:w"), str(width))
         for row in table.rows:
@@ -185,7 +200,10 @@ def finish(path, toc):
                 line.set(qn("w:" + key), value)
             borders.append(line)
         place(table._tbl.tblPr, borders, "shd", "tblLayout", "tblCellMar", "tblLook", "tblCaption", "tblDescription")
-        widths(table)
+        columns(table)
+        after = table._tbl.getnext()
+        if after is not None and after.tag == qn("w:p") and not (Paragraph(after, doc).style.name or "").startswith("Heading"):
+            Paragraph(after, doc).paragraph_format.space_before = Pt(9)
         for at, row in enumerate(table.rows):
             row_properties = row._tr.get_or_add_trPr()
             # A row is never cut by the end of a page, and the header comes back on the next one.

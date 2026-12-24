@@ -69,6 +69,18 @@ grid = [int(x.get(W + "w")) for x in made.tables[0]._tbl.tblGrid]
 assert grid[1] > 2 * grid[0] and grid[0] >= 700, grid
 order = [x.tag.split("}")[1] for x in made.tables[0]._tbl.tblPr]
 assert order.index("tblBorders") < order.index("tblLook"), order
+# Amounts are aligned on their last digit and never cut by the end of a line; the text column takes the room that is left, and a date is no amount.
+open(tmp + "/work/amounts.md", "w", encoding="utf-8").write("# A\n\nA total of 1 143 643 890 TND, 86,4 % of it on one line.\n\n| Buyer | Awards in all | Value (TND) | Share | First |\n|---|---|---|---|---|\n| Ministry C | 283 | 23 957 323 | 15,4 % | 2025-01-03 |\n| Office A | 304 | 24 348 477 | – | 2025-01-02 |\n\nAfter the table.\n")
+code, out = run({"source": tmp + "/work/amounts.md", "format": "docx"})
+assert code == 0, out
+made = Document(tmp + "/out/amounts.docx")
+assert any("1\u00a0143\u00a0643\u00a0890 TND, 86,4\u00a0%" in p.text for p in made.paragraphs), [p.text for p in made.paragraphs]
+for row in made.tables[0].rows:
+    assert [str(cell.paragraphs[0].alignment).startswith("RIGHT") for cell in row.cells] == [False, True, True, True, False], row._tr.xml
+assert made.tables[0].rows[1].cells[2].text == "23\u00a0957\u00a0323"
+grid = [int(x.get(W + "w")) for x in made.tables[0]._tbl.tblGrid]
+assert grid[2] >= 110 * 10 + 260 and max(grid) == grid[0], grid
+assert next(p for p in made.paragraphs if p.text == "After the table.").paragraph_format.space_before, "no room under the table"
 if os.environ.get("HAVE_SOFFICE"):
     code, out = run({"source": long, "format": "docx", "name": "plain.docx", "toc": True})
     assert code == 0 and abs(Document(tmp + "/out/plain.docx").sections[0].page_width - Cm(21)) < 2000, out
