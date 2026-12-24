@@ -18,6 +18,7 @@ script, tmp = sys.argv[1], sys.argv[2]
 
 def run(payload):
     r = subprocess.run(["bash", script], input=payload if isinstance(payload, str) else json.dumps(payload), capture_output=True, text=True)
+    assert r.stdout.strip(), r.stderr[-1500:]
     return r.returncode, json.loads(r.stdout)
 
 src = tmp + "/work/a.md"
@@ -47,6 +48,30 @@ if os.environ.get("HAVE_SOFFICE"):
     assert int(next(t for t in said if t.startswith("Les coûts\t")).split("\t")[1]) > 2, said[:6]
     assert made.sections[0].header.paragraphs[0].text == "HOUSE HEADER" and abs(made.sections[0].left_margin - Cm(4)) < 2000
     assert "tblHeader" in made.tables[0].rows[0]._tr.xml and "w:shd" in made.tables[0].rows[0]._tr.xml
+# A letterhead without the styles pandoc writes with, with a foot of its own: the styles are added, the page is numbered under the foot, a code stays on one line.
+bare = Document()
+for name in [x.style_id for x in bare.styles if x.name in ("Body Text", "Table Grid", "Normal Table")]:
+    one = next(x for x in bare.styles if x.style_id == name)
+    one.element.getparent().remove(one.element)
+bare.sections[0].footer.paragraphs[0].text = "HOUSE FOOT"
+bare.save(tmp + "/work/bare.docx")
+open(tmp + "/work/codes.md", "w", encoding="utf-8").write("# A\n\nText.\n\n| Code | Need | State |\n|---|---|---|\n| FON-001 | " + "A long need, said in full. " * 8 + "| Required |\n")
+code, out = run({"source": tmp + "/work/codes.md", "format": "docx", "template": tmp + "/work/bare.docx"})
+assert code == 0, out
+made = Document(tmp + "/out/codes.docx")
+W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+known = {x.get(W + "styleId") for x in made.styles.element.iter(W + "style")}
+used = {x.get(W + "val") for tag in ("pStyle", "tblStyle", "rStyle") for x in made.element.iter(W + tag)}
+assert used <= known, used - known
+foot = made.sections[0].footer
+assert foot.paragraphs[0].text == "HOUSE FOOT" and "PAGE" in foot._element.xml and made.sections[0].bottom_margin > bare.sections[0].bottom_margin
+grid = [int(x.get(W + "w")) for x in made.tables[0]._tbl.tblGrid]
+assert grid[1] > 2 * grid[0] and grid[0] >= 700, grid
+order = [x.tag.split("}")[1] for x in made.tables[0]._tbl.tblPr]
+assert order.index("tblBorders") < order.index("tblLook"), order
+if os.environ.get("HAVE_SOFFICE"):
+    code, out = run({"source": long, "format": "docx", "name": "plain.docx", "toc": True})
+    assert code == 0 and abs(Document(tmp + "/out/plain.docx").sections[0].page_width - Cm(21)) < 2000, out
 open(tmp + "/work/code.md", "w").write("# A\n\n```mermaid\ngraph TD; A-->B\n```\n")
 open(tmp + "/work/lost.md", "w").write("# A\n\n![x](/out/none.png)\n")
 

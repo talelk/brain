@@ -17,5 +17,10 @@ RUN apt-get update \
     pandoc libreoffice-writer libreoffice-impress libreoffice-calc fonts-noto-core fonts-dejavu-core fonts-crosextra-carlito chromium \
  && rm -rf /var/lib/apt/lists/*
 RUN pip install --no-cache-dir python-docx==1.1.2 python-pptx==1.0.2 openpyxl==3.1.5 matplotlib==3.10.0 pandas==3.1.2 arabic-reshaper==3.0.0 python-bidi==0.6.3 playwright==1.65.2
+# The fonts of an office that are not free are drawn with a plain sans of the image, not with the first serif it finds.
+RUN printf '%s\n' '<?xml version="1.0"?><!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd"><fontconfig>' > /etc/fonts/local.conf \
+ && for name in Aptos "Aptos Display" "Aptos Narrow" "Segoe UI" "Open Sans" Montserrat Poppins Lato Roboto Inter Verdana Tahoma "Century Gothic" "Trebuchet MS"; do \
+      printf '<alias binding="same"><family>%s</family><accept><family>Noto Sans</family></accept></alias>\n' "$name" >> /etc/fonts/local.conf; done \
+ && echo '</fontconfig>' >> /etc/fonts/local.conf && fc-cache -f && fc-match Aptos | grep -q NotoSans
 WORKDIR /tmp
 CMD ["sleep", "infinity"]

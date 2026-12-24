@@ -87,8 +87,13 @@ def finish(path, toc):
     from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_TAB_ALIGNMENT, WD_TAB_LEADER
     from docx.oxml import OxmlElement
     from docx.oxml.ns import qn
-    from docx.shared import Pt, RGBColor
+    from docx.shared import Cm, Pt, RGBColor
     doc = Document(path)
+    # Without a letterhead nothing says the size of the page: A4.
+    for section in doc.sections:
+        for side, value in (("page_width", 21), ("page_height", 29.7), ("left_margin", 2.5), ("right_margin", 2.5), ("top_margin", 2.5), ("bottom_margin", 2.5)):
+            if getattr(section, side) is None:
+                setattr(section, side, Cm(value))
     accent, wash, rule = "0F5C75", "EFF4F7", "C9D5DC"
     if template:
         import zipfile
@@ -117,26 +122,70 @@ def finish(path, toc):
             elif style.name in ("Normal", "Body Text", "First Paragraph", "Compact"):
                 style.font.size = Pt(10.5)
 
+    # A letterhead lacks the styles pandoc writes with: a paragraph or a table whose style does not exist is drawn wrong.
+    known = {style.get(qn("w:styleId")) for style in doc.styles.element.findall(qn("w:style"))}
+    for tag, kind in (("w:pStyle", "paragraph"), ("w:tblStyle", "table"), ("w:rStyle", "character")):
+        for name_ in {one.get(qn("w:val")) for one in doc.element.iter(qn(tag))} - known:
+            style = OxmlElement("w:style")
+            style.set(qn("w:type"), kind)
+            style.set(qn("w:customStyle"), "1")
+            style.set(qn("w:styleId"), name_)
+            parts = [("w:name", re.sub(r"(?<=[a-z])(?=[A-Z])", " ", name_))] + ([("w:basedOn", "Normal")] if kind == "paragraph" and "Normal" in known else [])
+            for part, value in parts:
+                element = OxmlElement(part)
+                element.set(qn("w:val"), value)
+                style.append(element)
+            doc.styles.element.append(style)
+
+    def place(parent, child, *after):
+        """Word refuses a file whose properties are out of their order: the child goes before those that must follow it."""
+        for old in parent.findall(child.tag):
+            parent.remove(old)
+        follower = next((one for one in parent if one.tag in {qn("w:" + tag) for tag in after}), None)
+        parent.append(child) if follower is None else follower.addprevious(child)
+
     def shade(cell, fill):
-        properties = cell._tc.get_or_add_tcPr()
-        for old in properties.findall(qn("w:shd")):
-            properties.remove(old)
         s = OxmlElement("w:shd")
         for key, value in (("val", "clear"), ("color", "auto"), ("fill", fill)):
             s.set(qn("w:" + key), value)
-        properties.append(s)
+        place(cell._tc.get_or_add_tcPr(), s, "noWrap", "tcMar", "textDirection", "tcFitText", "vAlign", "hideMark")
+
+    section = doc.sections[0]
+    page = int((section.page_width - section.left_margin - section.right_margin) / 635)
+
+    def widths(table):
+        """Columns as wide as what they hold: a code stays on one line, the long text takes the rest of the page."""
+        rows = [[cell.text for cell in row.cells] for row in table.rows]
+        count = len(table._tbl.tblGrid.findall(qn("w:gridCol")))
+        if not rows or count < 2 or any(len(row) != count for row in rows):
+            return
+        word = [max(len(w) for row in rows for w in (row[c].split() or [""])) for c in range(count)]
+        long = [max(len(row[c]) for row in rows) for c in range(count)]
+        least = [min(110 * w + 260, page // 2) for w in word]
+        wants = [min(100 * n + 260, page) for n in long]
+        spare = page - sum(least)
+        if spare < 0:
+            got = [page * one // sum(least) for one in least]
+        else:
+            more = [max(w - l, 0) for w, l in zip(wants, least)]
+            share = min(1, spare / sum(more)) if sum(more) else 0
+            got = [int(l + m * share) for l, m in zip(least, more)]
+            got[max(range(count), key=lambda c: long[c])] += page - sum(got)
+        for column, width in zip(table._tbl.tblGrid.findall(qn("w:gridCol")), got):
+            column.set(qn("w:w"), str(width))
+        for row in table.rows:
+            for cell, width in zip(row.cells, got):
+                cell.width = width * 635
 
     for table in doc.tables:
-        properties = table._tbl.tblPr
-        for old in properties.findall(qn("w:tblBorders")):
-            properties.remove(old)
         borders = OxmlElement("w:tblBorders")
         for side in ("top", "bottom", "insideH"):
             line = OxmlElement("w:" + side)
             for key, value in (("val", "single"), ("sz", "4"), ("space", "0"), ("color", rule)):
                 line.set(qn("w:" + key), value)
             borders.append(line)
-        properties.append(borders)
+        place(table._tbl.tblPr, borders, "shd", "tblLayout", "tblCellMar", "tblLook", "tblCaption", "tblDescription")
+        widths(table)
         for at, row in enumerate(table.rows):
             row_properties = row._tr.get_or_add_trPr()
             # A row is never cut by the end of a page, and the header comes back on the next one.
@@ -172,8 +221,13 @@ def finish(path, toc):
 
     for section in doc.sections:
         foot = section.footer
-        if not template and not any(p.text.strip() for p in foot.paragraphs):
-            p = foot.paragraphs[0]
+        # A letterhead keeps its foot; the number of the page goes under it when it has none.
+        if not any("PAGE" in (one.text or "") for part in (foot, section.header) for one in part._element.iter(qn("w:instrText"))) and not foot._element.xpath(".//w:fldSimple"):
+            if any(p.text.strip() for p in foot.paragraphs):
+                p = foot.add_paragraph()
+                section.bottom_margin += Pt(18)
+            else:
+                p = foot.paragraphs[0]
             p.alignment = WD_ALIGN_PARAGRAPH.LEFT if rtl else WD_ALIGN_PARAGRAPH.RIGHT
             field(p, " PAGE ")
     if toc:
