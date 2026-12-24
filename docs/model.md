@@ -859,8 +859,8 @@ shapes, `template-*` memory) lets a new domain be written from the same parts.
    on from. These files are of the running attempt and not kept; the record of the call is.
    A task starts with the files of the tasks it waits for: an agent that can read files finds what each
    was accepted with under `/work/.workspace/results/<task>` (copies to read, 200 files and 64 MB in all).
-   A new round starts with `/out` as the round before left it, for an agent that can write files: it
-   corrects what was found, and what `/out` holds at the end is what is kept.
+   A new round starts from the round before: the agent is given the answer it gave then, and, when it can write files, `/out`
+   as it left it. It does the work that was found missing or wrong and keeps what was right, and what `/out` holds at the end is what is kept.
    What is kept in `/out` (any folders, up to 200 files of at most 32 MB each) is shown by its type, where the task's
    Evidence and the Files tab list it, grouped by folder with each file's size, and with all of it as one
    zip. The type comes from the file's name, in one table shared by runner, Governor and web app. Markdown
@@ -941,7 +941,7 @@ beyond words, so the same record gives the same text.
 | Part | What it holds |
 |---|---|
 | Required | The goal, what done means, the findings of earlier checks and of earlier calls, the answers to its questions, what people said to the goal, today's date in the workspace's time zone, and the form of the final answer. None of it is ever cut |
-| Earlier work | The results of the tasks it waits for share 48,000 characters, each at least 4,000: short ones are whole, longer ones are cut. Every note of Brain's and the newest 20 notes of agents. For a check, the result under it (12,000 characters; a goal's check shares 60,000 among its tasks) and its first 60 calls |
+| Earlier work | The results of the tasks it waits for share 48,000 characters, each at least 4,000: short ones are whole, longer ones are cut. For a new round, the agent's own answer of the round before (48,000 characters). Every note of Brain's and the newest 20 notes of agents. For a check, the result under it (12,000 characters; a goal's check shares 60,000 among its tasks) and its first 60 calls |
 | Knowledge | The three entries of memory and documents whose words best match the task's title and goal, a part of each; `memory.search` finds more, and gives an entry whole when it is asked for its name |
 | The workspace | A plan and a set-up are given its agents, tools and Plays; work whose agent adds sub-tasks (`task.create`), its agents; any other attempt none of them (its own tools come with their forms) |
 

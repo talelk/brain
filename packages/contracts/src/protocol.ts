@@ -110,7 +110,7 @@ export interface CatalogEntry { readonly name: string; readonly description: str
 export interface CutText { readonly chars: number; readonly file?: string }
 
 /** The parts an attempt's context is made of. `workspace` is the copy of the workspace's own definition. */
-export const CONTEXT_PARTS = ["goal", "outcome", "directions", "documents", "findings", "results", "memory", "notes", "answers", "waits", "handoff", "replan", "verification", "review", "agents", "tools", "plays", "workspace"] as const;
+export const CONTEXT_PARTS = ["goal", "outcome", "directions", "documents", "findings", "previous", "results", "memory", "notes", "answers", "waits", "handoff", "replan", "verification", "review", "agents", "tools", "plays", "workspace"] as const;
 export type ContextPart = (typeof CONTEXT_PARTS)[number];
 /**
  * Why something was left out. `shared`: the results of earlier tasks share a fixed room. `older`: only the newest notes of agents are given.
@@ -153,6 +153,8 @@ export interface JobOffer {
   readonly context: {
     /** Results of the tasks this one waits for; they share a fixed room, and a longer one is cut. */
     readonly results: ReadonlyArray<{ readonly taskId: string; readonly title: string; readonly result: string; readonly output?: JsonValue; readonly cut?: CutText; /** The files it was accepted with, for an agent that reads files; `filesLeft` more found no room. */ readonly files?: ReadonlyArray<NamedBlob>; readonly filesLeft?: number }>;
+    /** For work that is done again: the answer it gave the round before, which the findings are about. */
+    readonly previous?: { readonly result: string; readonly cut?: CutText };
     /** The shared board of the root task, directions apart: every note of Brain and the newest of the agents. */
     readonly notes: ReadonlyArray<{ readonly author: string; readonly text: string; readonly at: number }>;
     /** The earlier notes of agents that are left out of `notes`. */

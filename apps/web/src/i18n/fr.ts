@@ -473,6 +473,7 @@ export const fr: Catalog = {
   "given.part.outcome": "Ce que signifie terminé",
   "given.part.directions": "Consignes des personnes",
   "given.part.findings": "Constats précédents",
+  "given.part.previous": "Sa dernière réponse",
   "given.part.results": "Résultats des étapes précédentes",
   "given.part.memory": "Mémoire de l'espace de travail",
   "given.part.notes": "Notes partagées",

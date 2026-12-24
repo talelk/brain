@@ -9,6 +9,8 @@ import { SET_UP_AGENT, type AttemptContext, type AttemptKind, type ContextOmissi
 /** What the results of the tasks a task waits for share, and the least each of them is given. */
 export const RESULTS_CHARS = 48_000;
 export const RESULT_LEAST = 4_000;
+/** What a round that corrects is given of the answer before. */
+const PREVIOUS_CHARS = 48_000;
 /** The entries of memory that best match a task's words, given with it. */
 export const MEMORY_HITS = 3;
 /** The newest notes of agents an attempt is given; every note of a person and of Brain is given. */
@@ -106,6 +108,10 @@ export function assembleContext(gathered: Gathered): Assembly {
   });
   left("results", "shared", resultsCut, resultsLeft, readsFiles ? "results/" : undefined);
 
+  const before = rest.previous?.result ?? "";
+  const previous = before.length <= PREVIOUS_CHARS ? rest.previous : { result: before.slice(0, PREVIOUS_CHARS), cut: cut(before.length, keep("previous.md", () => before)) };
+  if (previous?.cut) left("previous", "long", 1, before.length - PREVIOUS_CHARS, previous.cut.file);
+
   const byAgents = gathered.notes.filter((note) => note.byAgent);
   const older = new Set<Note>(byAgents.slice(0, Math.max(0, byAgents.length - AGENT_NOTES)));
   const olderCount = older.size + gathered.earlierNotes.count;
@@ -168,7 +174,7 @@ export function assembleContext(gathered: Gathered): Assembly {
   }
 
   const context: Omit<Context, "referenced"> = {
-    ...rest, results, notes, catalog,
+    ...rest, results, notes, catalog, ...(previous ? { previous } : {}),
     ...(olderCount > 0 ? { olderNotes: { count: olderCount, ...(olderFile === undefined ? {} : { file: olderFile }) } } : {}),
     ...(review ? { review } : {}), ...(waits ? { waits } : {}), ...(replan ? { replan } : {}),
   };
@@ -179,6 +185,7 @@ export function assembleContext(gathered: Gathered): Assembly {
   part("directions", context.directions.reduce((sum, one) => sum + one.text.length, 0), context.directions.length);
   part("documents", (context.documents ?? []).reduce((sum, one) => sum + one.name.length + 64, 0), context.documents?.length ?? 0);
   part("findings", gathered.findings.join("").length, gathered.findings.length);
+  part("previous", previous?.result.length ?? 0);
   part("results", results.reduce((sum, one) => sum + one.result.length, 0), results.length);
   part("memory", (context.memory ?? []).reduce((sum, one) => sum + one.title.length + one.text.length, 0), context.memory?.length ?? 0);
   part("notes", notes.reduce((sum, one) => sum + one.text.length, 0), notes.length);

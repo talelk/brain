@@ -94,10 +94,25 @@ describe("the context of an attempt", () => {
     expect(links()).toBe(0);
   });
 
+  it("gives a new round the long answer it is to correct, cut, and whole as a file", async () => {
+    let rounds = 0;
+    const answer = `${long("draft", 60_000)} The end.`;
+    driver.script({ reader: ({ offer }) => (offer.task.title === "write" && offer.task.round === 1 ? answer : "Collected."), checker: ({ offer }) => (offer.context.review?.[0]?.result.startsWith("draft") && rounds++ === 0 ? { output: { pass: false, score: 0.2, findings: "Name the date." } } : pass()) });
+    await member.command("task.create", { workspaceId, play: "two" });
+    for (let i = 0; i < 4; i += 1) await driver.step();
+    const again = (await driver.claim()) as JobOffer;
+    expect([again.task.title, again.task.round]).toEqual(["write", 2]);
+    expect(again.context.previous).toEqual({ result: answer.slice(0, 48_000), cut: { chars: answer.length, file: "previous.md" } });
+    expect(await blob(again.context.referenced?.find((file) => file.name === "previous.md")?.digest as string)).toBe(answer);
+    await driver.ack(again);
+    await driver.finish(again);
+    await driver.drain();
+  });
+
   it("gives an agent that reads no files the count of what is left out, and stores nothing for it", async () => {
     let rounds = 0;
     driver.script({
-      blind: async ({ offer, brain }) => { if (offer.task.round === 1) for (let i = 0; i < 25; i += 1) await brain("task.note", { text: `note ${i}` }); return "Done."; },
+      blind: async ({ offer, brain }) => { if (offer.task.round === 1) for (let i = 0; i < 25; i += 1) await brain("task.note", { text: `note ${i}` }); return "Done the first time."; },
       checker: () => (rounds++ === 0 ? { output: { pass: false, score: 0.2, findings: "Say more." } } : pass()),
     });
     await member.command("task.create", { workspaceId, play: "one" });
@@ -105,6 +120,8 @@ describe("the context of an attempt", () => {
     await driver.step();
     const again = (await driver.claim()) as JobOffer;
     expect([again.agent.name, again.task.round, again.task.findings]).toEqual(["blind", 2, [expect.stringContaining("Say more.") as string]]);
+    // It corrects what it answered, so it is given it.
+    expect(again.context.previous).toEqual({ result: "Done the first time." });
     expect(again.context.olderNotes).toEqual({ count: 5 });
     expect(again.context.referenced).toBeUndefined();
     await driver.ack(again);
