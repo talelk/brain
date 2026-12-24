@@ -176,6 +176,8 @@ test.describe("on a Brain that keeps repositories", () => {
     expect(await violations(page)).toEqual([]);
     await page.getByRole("button", { name: "Start", exact: true }).click();
     await expect(page.getByRole("heading", { level: 1, name: /^Echo review/u })).toBeVisible();
+    // The thread opens with the words the person gave the Play, not with the Play's own.
+    await expect(page.getByTestId("goal-asked")).toHaveText("the release notes");
 
     // Back on Home the goal is a card that says how much of it is checked, what it cost and what came of it; the Play just started leads.
     await goTo(page, "Home");

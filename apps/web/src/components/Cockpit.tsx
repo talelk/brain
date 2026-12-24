@@ -198,7 +198,8 @@ export function GoalRail(props: { record: Task; more: boolean; /** The proof sta
               {(file) => (
                 <li class="flex items-center gap-2 t-text">
                   <Icon name="lucide-file-down" class="size-4 shrink-0 text-ink-3" />
-                  <a class="link t-code code-ltr min-w-0 truncate" dir="ltr" href={artifactUrl(file.digest)} download={file.name.split("/").at(-1)}>{file.name}</a>
+                  {/* The folder is cut before the name: `pages/a-long-report/page-1.png` and `…/page-2.png` stay two files. */}
+                  <a class="link t-code code-ltr flex min-w-0" dir="ltr" title={file.name} href={artifactUrl(file.digest)} download={file.name.split("/").at(-1)}><span class="min-w-0 shrink-[999] truncate">{file.name.slice(0, file.name.lastIndexOf("/") + 1)}</span><span class="min-w-0 truncate">{file.name.slice(file.name.lastIndexOf("/") + 1)}</span></a>
                   <span class="ms-auto whitespace-nowrap t-meta text-ink-3">{bytes(file.bytes)}</span>
                 </li>
               )}
@@ -324,10 +325,12 @@ function Understood(props: { record: Task }): JSX.Element {
   /** What done means is said of a goal whose work is that of its sub-tasks. */
   const editable = (): boolean => !hasEnded(record()) && record().agent === null && place.can(directingRole(record()));
   const outcomeShown = (): boolean => !waiting() && (record().outcome !== null || (editable() && record().heals === undefined && record().learns === undefined));
-  /** The words asked: a Play's own, where nobody gave others, are said in the page's language as the Play translates them. */
+  /** The words asked. Of a Play nobody gave other words: what the person gave it, each named when there are several, and without any the Play's own description in the page's language. */
   const asked = (): string => {
     const spec = record().play === null ? undefined : place.brief.data()?.snapshot.plays[record().play as string];
-    return spec && spec.description === record().goal ? human(spec.translations, ["description"], record().goal) : record().goal;
+    if (!spec || spec.description !== record().goal) return record().goal;
+    const given = Object.entries(record().inputs ?? {}).filter(([, value]) => typeof value !== "string" || value.trim() !== "").map(([name, value]) => [human(spec.translations, ["inputs", name, "description"], spec.inputs[name]?.description || name), typeof value === "string" ? value : JSON.stringify(value)] as const);
+    return given.length === 0 ? human(spec.translations, ["description"], record().goal) : given.length === 1 ? given[0]?.[1] ?? "" : given.map(([name, value]) => `${name}\n${value}`).join("\n\n");
   };
   /** Whether the planner made anything of the words that is not the words themselves. */
   const reading = (): boolean => record().heals !== undefined || record().learns !== undefined || !!record().settings.when || (!waiting() && !!record().plan?.summary) || (record().plan?.moved.length ?? 0) > 0 || outcomeShown();

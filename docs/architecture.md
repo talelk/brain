@@ -1182,7 +1182,7 @@ carries `asked`, the goal it was put to), each question a goal, each answer its 
   are the catalogue's (`thread.*`, `ask.*`, French and Arabic included); streaming text stays in a log with `aria-live="off"` and is announced
   once when it ends; motion is the page's `enter` and honours `prefers-reduced-motion`. TanStack AI still owns the conversation state behind
   `interaction/library.ts`; the Governor stays the authority and a decision is taken only by a person's press. **The page of a goal** is that
-  thread (`screens/Task.tsx`, `components/Cockpit.tsx`, `components/GoalAsk.tsx`): the person's goal and documents, Brain's reading, its plan,
+  thread (`screens/Task.tsx`, `components/Cockpit.tsx`, `components/GoalAsk.tsx`): the person's goal (of a Play, what they gave it: `Task.inputs`) and documents, Brain's reading, its plan,
   its work as it works, what was said on the way, what waits for the person (once, as a decision turn), what came of it, and then the
   questions put to the goal, with the composer at its foot. The proof, the cost, the limits and what the goal leaves are a side panel beside it
   (below it on a phone). The thread and the light composer are drawn by the main graph and ask for no chat code; the conversation (the

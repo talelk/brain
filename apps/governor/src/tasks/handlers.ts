@@ -524,7 +524,7 @@ export function registerTasks(governor: Governor): void {
     const evaluation = replayOf(row);
     return {
       report: evaluation ? reportOf(ctx.gov, taskOf(db, evaluation.run)) : null,
-      ...summary(ctx.gov, row), goal: row.goal, result: row.result, output: json<JsonValue>(row.output_json), snapshotDigest: row.snapshot_digest, data: levelOf(ctx.gov, row), createdBy: row.created_by,
+      ...summary(ctx.gov, row), goal: row.goal, inputs: row.play !== null && row.parent_id === null ? json<Record<string, JsonValue>>(row.inputs_json) : null, result: row.result, output: json<JsonValue>(row.output_json), snapshotDigest: row.snapshot_digest, data: levelOf(ctx.gov, row), createdBy: row.created_by,
       waitsFor: waitsFor(db, row.id),
       steer: (({ priority, paused }) => ({ priority, paused }))(steerOf(db, row)), queued: queuedOf(ctx.gov, row.id),
       settings: { reviewBy: row.review_by, maxRounds: row.max_rounds, targetScore: row.target_score, approve: row.approve === 1, when: row.when_expr, candidates: json<number | string[]>(row.candidates_json), judge: row.judge },
