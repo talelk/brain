@@ -2,9 +2,11 @@ import type { JobOffer, Task } from "@brain/contracts";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { enrolRunner, type Driver } from "./driver";
 import { createHarness, type Client, type Harness } from "./harness";
-import { getTask, makeWorkspace, pass, step } from "./work";
+import { getTask, makeWorkspace, pass, step, testClock } from "./work";
 
 /** What an attempt is given, as the Governor builds its offer from the record (docs/model.md, "What an agent is given"). */
+/** The evening of 31 December in UTC, and already 1 January in Tokyo. */
+const clock = testClock(Date.UTC(2026, 11, 31, 20));
 let harness: Harness;
 let driver: Driver;
 let member: Client;
@@ -13,8 +15,9 @@ const long = (word: string, chars: number): string => `${word} `.repeat(Math.cei
 const two = 'title = "Collect and write"\n[[step]]\nid = "collect"\nagent = "reader"\ngoal = "Collect the release changes."\n[[step]]\nid = "write"\nagent = "reader"\nafter = ["collect"]\ngoal = "Write the release notes."\n';
 
 beforeAll(async () => {
-  harness = await createHarness();
+  harness = await createHarness({ clock });
   ({ workspaceId } = await makeWorkspace(harness, "Given", {
+    brain: 'timezone = "Asia/Tokyo"\n',
     agents: { reader: { tools: ["task.note", "memory.search"], native: "read" }, blind: { tools: ["task.note"] } },
     plays: { two, one: 'title = "One"\n[[step]]\nid = "work"\nagent = "blind"\ngoal = "Do the release work."\n' },
     memory: {
@@ -49,6 +52,8 @@ describe("the context of an attempt", () => {
     writing = (await driver.claim()) as JobOffer;
     await driver.ack(writing);
     expect(writing.task.title).toBe("write");
+    // The day it is where the workspace is, not where Brain runs.
+    expect(writing.task.today).toBe("Friday, 1 January 2027");
     expect(writing.context.memory?.map((entry) => entry.name)).toEqual(["releases"]);
     expect(writing.context.catalog).toEqual({ agents: [], tools: [], plays: [] });
     expect(writing.context.results[0]).toMatchObject({ cut: { chars: 90_000 } });

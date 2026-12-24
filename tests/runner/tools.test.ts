@@ -239,6 +239,7 @@ describe("the task text", () => {
     });
     const text = composeTask(offer, { work: "/work", out: "/out" }, new Map([["attempt-9", { path: "/work/.brain/attempt-9.patch" }]]));
     expect(text).toContain("# Where you are\n/work/<project> are the project folders");
+    expect(text).toContain("Today is Friday, 1 January 2027.");
     // With no project, /work holds nothing that is kept: the agent is told to put its results in /out.
     expect(composeTask({ ...offer, projects: [] }, { work: "/work", out: "/out" })).toContain("/work is empty: this task has no project folder, and a file written there is lost");
     expect(text.replace(/\n\n# Where you are[\s\S]*?(?=\n\n)/u, "")).toBe([

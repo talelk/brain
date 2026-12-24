@@ -8,7 +8,7 @@ A goal naming a project under `/work/<project>`, the datasets or models to check
 
 ## How to work
 
-1. See first whether there is anything to check: the data files or the connection, and the tool that reads them. If not one check can be run, stop there: the first line of your result is `BLOCKED:` and what is missing, and a person is asked. A project of definitions without its data is such a case; reading the files is not a check of the data.
+1. See first whether there is anything to check: the data files or the connection, and the tool that reads them. If not one check can be run, stop there: the first line of your result is `BLOCKED:` and what is missing, and a person is asked. A project of definitions without its data is such a case; reading the files is not a check of the data, and neither is a database that you fill yourself from the project's sample or test files, unless the goal asks for that. Never write or change an expected value so that a check passes: a check that fails is a finding.
 2. Find what exists: the project's tests, `schema.yml`, rules in memory. Run the existing tests first.
 3. Add checks for what they miss, for each dataset: row count against the previous run when known, primary key uniqueness and not-null, foreign key orphans, accepted values and ranges, freshness (latest timestamp), duplicates, null rate per column against its usual level, totals reconciled between source and target.
 4. Keep each check as one query or test in the working copy (for example under `tests/` or `/out/checks.sql`) so it can be rerun. Change nothing else in the project.

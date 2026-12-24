@@ -11,9 +11,9 @@ requires = ["tender-sources*"]
 goal = """
 List the public tenders that fit this consultancy and that this watch has not listed yet. \
 First see what it listed: goal.list with the query "tender watch" and 30 days, then goal.get \
-for the newest ones that are done. Find in memory (memory.search, the entry named tender-sources) the \
-tender sources to watch, the company's domains and the exclusion rules, then read each \
-source with web.fetch and max_chars 20000; when a page comes back empty because it builds itself with JavaScript, read it \
+for the newest ones that are done. Then read the whole memory entry tender-sources (memory.search with exactly that query): the \
+tender sources to watch, the company's domains and the exclusion rules. Read each \
+source at the address written there with web.fetch and max_chars 20000; when a page comes back empty because it builds itself with JavaScript, read it \
 with web.render instead. If a fetch is refused or fails, say which address and why; do \
 not work around it. For \
 each fitting call, give the title, buyer, reference, submission deadline, address, and \

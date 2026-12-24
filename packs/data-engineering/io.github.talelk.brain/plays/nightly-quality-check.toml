@@ -7,12 +7,15 @@ schedule = "0 2 * * *"
 [[step]]
 id = "check"
 agent = "data-quality-checker"
+# What is missing tonight is missing for a second try too, which would only look for a way around it: a person is asked at once.
+max_rounds = 1
 goal = """
 Run the nightly data quality check of the project under /work. Find in memory \
 (memory.search) the datasets, rules and thresholds the workspace asks for; without any, \
 check every model or table the project's tests cover. Run the existing tests and your \
 extra checks, and report in the format of your instructions. If not one check could be run, because the \
-data or a connection is not in the sandbox, the first line of your result is `BLOCKED:` and what is missing."""
+data or a connection is not in the sandbox, the first line of your result is `BLOCKED:` and what is missing. \
+The sample and test files of the project are not its data: a database filled from them is not the one to check."""
 
 [translations.fr]
 title = "Contrôle qualité nocturne des données"

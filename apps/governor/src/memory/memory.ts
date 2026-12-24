@@ -12,20 +12,21 @@ import { activate, activeManifest, actorName, commitFolder, commitOf, getWorkspa
 
 /** A workspace's memory (docs/model.md): a search index over the entries and the text documents of its active snapshot, and entries agents propose for a person to accept. */
 
+/** What is searched of a file: a concept's description, body and tags, without the rest of its frontmatter. */
+function searchedText(gov: Gov, digest: Digest): string {
+  const text = new TextDecoder().decode(readArtifact(gov, digest));
+  const read = readConcept(text);
+  return "problem" in read ? splitTitle(text).body : [read.facts.description, read.body, read.tags.join(" ")].filter(Boolean).join("\n\n");
+}
+
 /** Rebuilds a workspace's index from the memory entries of the snapshot being activated. */
 function indexMemory(gov: Gov, workspaceId: string, manifest: SnapshotManifest): void {
   gov.db.prepare("DELETE FROM memory_index WHERE workspace_id=?").run(workspaceId);
   const add = gov.db.prepare("INSERT INTO memory_index(workspace_id, name, title, body) VALUES (?,?,?,?)");
-  /** What is searched of a file: a concept's description, body and tags, without the rest of its frontmatter. */
-  const searched = (digest: Digest): { body: string } => {
-    const text = new TextDecoder().decode(readArtifact(gov, digest));
-    const read = readConcept(text);
-    return { body: "problem" in read ? splitTitle(text).body : [read.facts.description, read.body, read.tags.join(" ")].filter(Boolean).join("\n\n") };
-  };
   // An evaluation case holds the answer a replay is judged by: no agent searches it (docs/model.md, "Evaluation cases").
-  for (const entry of manifest.memory) if (!isCase(entry)) add.run(workspaceId, entry.name, entry.title, searched(entry.digest).body);
+  for (const entry of manifest.memory) if (!isCase(entry)) add.run(workspaceId, entry.name, entry.title, searchedText(gov, entry.digest));
   // A document is told from a memory entry by its name: an entry's is a slug, a document's is its path.
-  for (const document of manifest.documents) add.run(workspaceId, document.path, document.title, searched(document.digest).body);
+  for (const document of manifest.documents) add.run(workspaceId, document.path, document.title, searchedText(gov, document.digest));
 }
 
 export type Found = {
@@ -34,16 +35,19 @@ export type Found = {
   readonly type?: string; readonly trust?: TrustTier; /** The records of the history it came from, opened by `history.read`. */ readonly sources?: readonly string[]; readonly status?: string; readonly stale?: true;
 };
 
-/** The entries that best match the words of a query, best first, each with the part of it that matches. */
+/** The entries that best match the words of a query, best first, each with the part of it that matches; a query that is an entry's name gives that one first, and whole. */
 export function searchMemory(gov: Gov, workspaceId: string, query: string, limit = 5): Found[] {
   const words = query.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
   if (words.length === 0) return [];
+  const most = Math.min(Math.max(limit, 1), 20);
   const rows = gov.db.prepare(`SELECT name, title, snippet(memory_index, 3, '', '', ' ... ', 64) AS text FROM memory_index WHERE memory_index MATCH ? AND workspace_id=?
-    ORDER BY bm25(memory_index, 0.0, 0.0, 4.0, 1.0) LIMIT ?`).all(words.slice(0, 20).map((word) => `"${word}"*`).join(" OR "), workspaceId, Math.min(Math.max(limit, 1), 20)) as Array<{ name: string; title: string; text: string }>;
-  if (rows.length === 0) return [];
+    ORDER BY bm25(memory_index, 0.0, 0.0, 4.0, 1.0) LIMIT ?`).all(words.slice(0, 20).map((word) => `"${word}"*`).join(" OR "), workspaceId, most) as Array<{ name: string; title: string; text: string }>;
   const manifest = activeManifest(gov, workspaceId);
+  const asked = query.trim();
+  const exact = manifest.memory.find((one) => one.name === asked && !isCase(one)) ?? manifest.documents.find((one) => one.path === asked);
+  const named = exact ? [{ name: asked, title: exact.title, text: searchedText(gov, exact.digest) }] : [];
   const facts = new Map<string, ConceptFacts | undefined>([...manifest.memory.map((entry) => [entry.name, entry.concept] as const), ...manifest.documents.map((document) => [document.path, document.concept] as const)]);
-  return rows.map((row) => {
+  return [...named, ...rows.filter((row) => !exact || row.name !== asked)].slice(0, most).map((row) => {
     const concept = facts.get(row.name);
     return {
       ...row, source: row.name.includes("/") ? "document" : "memory",
