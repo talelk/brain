@@ -242,7 +242,7 @@ describe("the task text", () => {
     expect(text).toContain("Today is Friday, 1 January 2027.");
     // Work that is done again reads its own answer after the findings, to correct it and not to start over.
     const again = composeTask({ ...offer, context: { ...offer.context, previous: { result: "I renamed the field.", cut: { chars: 90_000, file: "previous.md" } } } }, { work: "/work", out: "/out", context: "/work/.workspace/context" });
-    expect(again).toMatch(/1\. The test still fails\.\n\n# Your answer of the round before\n[^\n]*Correct it[^\n]*\n\nI renamed the field\.[^#]*previous\.md/u);
+    expect(again).toMatch(/1\. The test still fails\.\n\n# Your answer of the round before\n[^\n]*do that work first[^\n]*Keep what was right[^\n]*\n\nI renamed the field\.[^#]*previous\.md/u);
     // With no project, /work holds nothing that is kept: the agent is told to put its results in /out.
     expect(composeTask({ ...offer, projects: [] }, { work: "/work", out: "/out" })).toContain("/work is empty: this task has no project folder, and a file written there is lost");
     expect(text.replace(/\n\n# Where you are[\s\S]*?(?=\n\n)/u, "")).toBe([

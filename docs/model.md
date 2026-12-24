@@ -860,7 +860,7 @@ shapes, `template-*` memory) lets a new domain be written from the same parts.
    A task starts with the files of the tasks it waits for: an agent that can read files finds what each
    was accepted with under `/work/.workspace/results/<task>` (copies to read, 200 files and 64 MB in all).
    A new round starts from the round before: the agent is given the answer it gave then, and, when it can write files, `/out`
-   as it left it. It corrects what was found and keeps what was right, and what `/out` holds at the end is what is kept.
+   as it left it. It does the work that was found missing or wrong and keeps what was right, and what `/out` holds at the end is what is kept.
    What is kept in `/out` (any folders, up to 200 files of at most 32 MB each) is shown by its type, where the task's
    Evidence and the Files tab list it, grouped by folder with each file's size, and with all of it as one
    zip. The type comes from the file's name, in one table shared by runner, Governor and web app. Markdown

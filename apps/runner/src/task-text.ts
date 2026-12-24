@@ -231,7 +231,7 @@ export function composeTask(offer: JobOffer, paths: AttemptPaths, patches: Reado
   if (context.directions.length > 0) parts.push(directed(context.directions));
   if (context.documents && context.documents.length > 0) parts.push(documented(context.documents, paths));
   if (task.findings.length > 0) parts.push(`# Findings of earlier rounds\nThis is round ${task.round}. What follows was found by earlier checks of this task, or says why a change of the plan has it done again; each point must be dealt with.\n${task.findings.map((finding, index) => `${index + 1}. ${finding}`).join("\n")}`);
-  if (context.previous) parts.push(`# Your answer of the round before\nThe findings are about this text. Correct it: change what they name, keep what was right, and give the whole answer again.\n\n${context.previous.result}${cutMark(context.previous.cut, paths)}`);
+  if (context.previous) parts.push(`# Your answer of the round before\nThe findings are about it and the work behind it. Where they name work that is missing or wrong, do that work first: other words for the same work change nothing. Keep what was right, and give the whole answer again.\n\n${context.previous.result}${cutMark(context.previous.cut, paths)}`);
   if (paths.kept && paths.kept.length > 0) parts.push(`# Files of the round before\n${paths.out} holds again what your last round kept. Correct what the findings name and delete what should not stay: what ${paths.out} holds at the end is what is kept.\n${bullets(paths.kept)}`);
   if (context.results.length > 0) parts.push(waitedFor(context.results, paths));
   if (context.memory) parts.push(remembered(offer));
