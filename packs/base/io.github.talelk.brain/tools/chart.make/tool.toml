@@ -43,12 +43,12 @@ required = false
 
 [inputs.xlabel]
 type = "string"
-description = "The label of the x axis."
+description = "What the labels are: the axis of the x column, drawn on the side for barh."
 required = false
 
 [inputs.ylabel]
 type = "string"
-description = "The label of the y axis."
+description = "What the numbers are, with their unit: the axis of the y columns, drawn below for barh."
 required = false
 
 [outputs.png]
@@ -94,10 +94,10 @@ description = "La colonne des libellés (l'axe x). La première colonne si omis.
 description = "Les colonnes numériques à dessiner, jusqu'à 12. Toutes les colonnes numériques sauf x si omis."
 
 [translations.fr.inputs.xlabel]
-description = "Le libellé de l'axe x."
+description = "Ce que sont les libellés : l'axe de la colonne x, sur le côté pour barh."
 
 [translations.fr.inputs.ylabel]
-description = "Le libellé de l'axe y."
+description = "Ce que sont les nombres, avec leur unité : l'axe des colonnes y, en bas pour barh."
 
 [translations.ar]
 description = "يرسم مخططًا من ملف CSV أو JSON (ملف JSON هو قائمة كائنات) ويحفظه بصيغتي PNG وSVG في /out، جاهزًا لوضعه في مستند أو عرض. تكون البيانات تحت /work أو /out. الأنواع: bar وbarh وline وpie وscatter. تُشكَّل التسميات العربية وتُقرأ من اليمين إلى اليسار. لا يمسّ شيئًا خارج /out. يعيد {\"png\", \"svg\", \"rows\", \"series\"}، أو {\"error\": \"<السبب>\"}."
@@ -121,7 +121,7 @@ description = "عمود التسميات (المحور x). العمود الأو
 description = "الأعمدة الرقمية المراد رسمها، حتى 12. كل الأعمدة الرقمية عدا x إذا تُرك فارغًا."
 
 [translations.ar.inputs.xlabel]
-description = "تسمية المحور x."
+description = "ما تمثّله التسميات: محور العمود x، ويكون على الجانب في barh."
 
 [translations.ar.inputs.ylabel]
-description = "تسمية المحور y."
+description = "ما تمثّله الأرقام مع وحدتها: محور أعمدة y، ويكون في الأسفل في barh."

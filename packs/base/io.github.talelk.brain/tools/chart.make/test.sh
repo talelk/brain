@@ -35,6 +35,16 @@ if os.environ["HAVE_MPL"] == "1":
             payload = {"data": tmp + "/work/a.csv", "type": kind, "x": "sales", "y": ["costs"], "name": kind}
         code, out = run(payload)
         assert code == 0 and os.path.getsize(tmp + "/out/" + kind + ".png") > 0, (kind, out)
+    # Bars that lie down: each label stays with its column, the first row is at the top, and a large amount is written out.
+    open(tmp + "/work/c.csv", "w").write("name,amount\nfirst,2500000\nsecond,1200000\n")
+    code, out = run({"data": tmp + "/work/c.csv", "type": "barh", "name": "lying", "xlabel": "Supplier", "ylabel": "Value"})
+    assert code == 0, out
+    below, side = open(tmp + "/out/lying.svg", encoding="utf-8").read().split('id="matplotlib.axis_2"')
+    assert "<!-- Value -->" in below and "<!-- Supplier -->" in side and "1e6" not in below, "the labels are on the wrong axes"
+    assert "<!-- 2\u00a0000\u00a0000 -->" in below, "an amount is not written out"
+    import re
+    top = {m.group(1): float(m.group(2)) for m in re.finditer(r"<!-- (first|second) -->\s*<g[^>]*translate\([\d.]+ ([\d.]+)\)", side)}
+    assert top["first"] < top["second"], top
 
 for payload in [
     {"data": tmp + "/work/a.csv", "type": "radar"},
