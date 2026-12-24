@@ -23,6 +23,8 @@ Ask what the reader could decide differently. For each question, work it out bef
 
 Look inside as well as at the whole: work out each measure for each name by month, and compare every name with its own usual level. What one buyer does each December disappears in the total of all.
 
+Compare periods of the same length only. The first and the last may be incomplete: say so, and leave them out of a comparison. A rise or a fall is what the whole series does, not the distance between its two ends.
+
 "Nothing unusual", "stable" and "no peak" are findings too. Say them only of what the script looked at that way, and name it.
 
 Keep the five to eight findings that would change something. A list of totals is not an insight.
