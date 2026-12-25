@@ -165,6 +165,8 @@ test("two hundred decisions of seven kinds are counted, grouped, searched and re
   await page.keyboard.press("/");
   await expect(page.getByPlaceholder("Search the decisions")).toBeFocused();
   await page.getByRole("heading", { level: 1, name: "Inbox" }).click();
+  // The next page comes late, while the key is still pressed: no press is lost, and the list stays with the decision they lead to.
+  await page.route("**/v1/query", async (route) => { if ((route.request().postData() ?? "").includes('"cursor"')) await new Promise((done) => setTimeout(done, 800)); await route.continue(); });
   for (let at = 1; at < 200; at += 1) await page.keyboard.press("j");
   await expect(page.getByTestId("inbox-list").locator('[aria-posinset="200"]')).toBeVisible({ timeout: 20_000 });
   await expect(page.getByTestId("inbox-list").locator('[aria-posinset="200"] button')).toHaveAttribute("aria-current", "true");
