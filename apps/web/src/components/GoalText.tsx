@@ -16,7 +16,7 @@ export function GoalText(props: { text: string; /** A goal as a person or a Play
         <Markdown text={props.text} breaks={props.breaks} />
         <Show when={long() && !whole()}><div class={`pointer-events-none absolute inset-x-0 bottom-0 h-12 rounded-b-card bg-gradient-to-t ${props.plain ? "from-accent-soft" : "from-paper"} to-transparent`} /></Show>
       </div>
-      <Show when={long()}><button type="button" class="link mt-1 t-text" aria-expanded={whole()} onClick={() => setWhole(!whole())}>{t(whole() ? "goal.understood.less" : "goal.understood.more")}</button></Show>
+      <Show when={long()}><button type="button" class="link mt-1 t-text" aria-expanded={whole()} onClick={() => setWhole(!whole())}>{t(whole() ? "cards.less" : "cards.all")}</button></Show>
     </div>
   );
 }

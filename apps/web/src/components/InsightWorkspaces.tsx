@@ -56,9 +56,9 @@ function Figure(props: { label: string; value: JSX.Element; hint?: string; testi
 function Days(props: { workspaces: readonly OverviewWorkspace[] }): JSX.Element {
   const days = (): readonly string[] => props.workspaces[0]?.days.map((entry) => entry.day) ?? [];
   const total = (pick: (day: OverviewWorkspace["days"][number]) => number): number[] => days().map((_, at) => props.workspaces.reduce((sum, workspace) => { const day = workspace.days[at]; return sum + (day ? pick(day) : 0); }, 0));
-  const chart = (title: string, values: () => number[], show: (value: number) => string, whole: (value: number) => string = show): JSX.Element => (
+  const chart = (title: string, values: () => number[], show: (value: number) => string): JSX.Element => (
     <div class="min-w-0 rounded-card border border-rule bg-sheet p-4">
-      <div class="mb-1 flex items-baseline justify-between gap-3"><h3 class="t-text font-medium text-ink-2">{title}</h3><span class="t-head tabular text-ink">{sentenceStart(whole(values().reduce((sum, value) => sum + value, 0)))}</span></div>
+      <div class="mb-1 flex items-baseline justify-between gap-3"><h3 class="t-text font-medium text-ink-2">{title}</h3><span class="t-head tabular text-ink">{sentenceStart(show(values().reduce((sum, value) => sum + value, 0)))}</span></div>
       <DayBars values={values()} name={title} label={(at) => `${dayOf(days()[at] ?? "")}: ${show(values()[at] ?? 0)}`} />
       <div class="mt-1 flex justify-between t-meta text-ink-3"><span>{dayOf(days()[0] ?? "")}</span><span>{dayOf(days().at(-1) ?? "")}</span></div>
     </div>
@@ -66,7 +66,8 @@ function Days(props: { workspaces: readonly OverviewWorkspace[] }): JSX.Element 
   return (
     <div class="grid grid-cols-[minmax(0,1fr)] gap-4 md:grid-cols-2" role="group" aria-label={t("insights.now.chart")}>
       {chart(t("insights.now.chart.goals"), () => total((day) => day.done), (value) => String(value))}
-      {chart(t("insights.now.chart.spend"), () => total((day) => day.microUsd), money, (sum) => (sum === 0 && props.workspaces.some(unpricedWork) ? t("cost.unpriced.head") : money(sum)))}
+      {/* Days of work nobody priced have no spend to draw. */}
+      <Show when={total((day) => day.microUsd).some((spent) => spent > 0) || !props.workspaces.some(unpricedWork)}>{chart(t("insights.now.chart.spend"), () => total((day) => day.microUsd), money)}</Show>
     </div>
   );
 }

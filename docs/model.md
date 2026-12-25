@@ -151,9 +151,9 @@ holds is not made, whatever asks for it.
 
 Cost is what the model server reports for each call. Where it reports none, Brain
 prices the call from its token counts and the model's two prices; a model with no
-prices records no cost, and the task says it was not priced: wherever the money of a goal or a task
-is shown, one with no part priced reads **not priced**, never $0.00, and one priced in part reads
-**at least** that much. Nor does a cost that was priced read as nothing: under one cent it reads
+prices records no cost: wherever the money of a goal or a task is shown, one with no part priced shows
+the tokens it used in the place of money, never $0.00 (its Details say once that its model has no price,
+and so does the proof), and one priced in part reads **at least** that much. Nor does a cost that was priced read as nothing: under one cent it reads
 **under $0.01**, and a time under a second **under a second**; only nothing is $0.00. Such a model is **unpriced**: a
 spend cap cannot count what is not priced, so while a workspace's model has neither price, the
 Insights say "A model has no price: spend caps do not apply" and the workspace's Health marks the model, even if its server reports cost.
@@ -1083,8 +1083,8 @@ through", and an approved call that failed is said to have failed beside "approv
 
 A receipt shows which enrolled runner signed what it sent, **not that the conclusion is right**:
 that is what the verification and the open points are for. Once the goal has ended its page shows
-the proof first, in plain words (what happened, why trust it, what is open), with both files to
-download and a print view. The proof and the files it lists are kept longer than the rest (see How
+the proof beside what came of it, in plain words (what happened, what was checked, what is open), with both files to
+download and a print view. A last review that did not pass is the first thing said under what was checked, before anything that did. The proof and the files it lists are kept longer than the rest (see How
 long Brain keeps what is large). Whatever the document leaves out of its long lists is kept as
 long as what it names.
 
@@ -1556,7 +1556,7 @@ it.
 
 Once a day each person is told, in one summary, what came of the day before (a UTC day) in the
 workspaces where they may decide: the goals that finished, those that failed, what Brain learned by
-itself (What Brain accepts by itself), what it cost, and how many decisions wait for them now. It is
+itself (What Brain accepts by itself), what it cost where any of it is priced, and how many decisions wait for them now. It is
 not a new channel: it heads the person's Inbox while it has anything to say, and a workspace with a
 Teams channel is sent it as one card a day, said of that workspace (a Teams channel is the
 workspace's, not a person's) and sent the way the other cards are. A person turns their own digest
@@ -1732,21 +1732,22 @@ scrolled, so a workspace of hundreds of entries opens at once. Skills and Plays 
 
 **Home** asks one thing, "What do you want to accomplish?". Its goal box starts a goal in the
 workspace named under it (across all workspaces, one the person chooses, remembered by the
-browser), beside the workspace's projects, each marked **read only** or **can open pull
-requests** as `brain.toml` says. While words are typed, a small card says **what Brain
-understood** of them (see The composer) and what the button will do; an admin may have it
+browser; before any choice, the one they last started a goal in), beside the workspace's projects, each marked **read only** or **can open pull
+requests** as `brain.toml` says. Once words are typed, a small card says **what Brain
+understood** of them (see The composer) and what the button will do, and before that nothing stands in its place but the
+modes a person may choose; an admin may have it
 **change how this workspace works** (see Setting up in plain words). While the workspace has no model, a card that
 connects one stands in the box's place, and before the first goal the sample goal of the `base`
 pack is offered. Under the box stand one **suggestion** from the history, for an admin (see
 Suggestions), then at most four **suggested** Plays (the ones a person started there last, then the
 workspace's own, then each pack's in the order the workspace lists them, `base` last; never
 `set-up`, which the card's change mode starts, and never `ask`, which its question mode starts) and **All Plays**, searched. Then, when decisions wait for the person, how many, the two most
-urgent and the way to the Inbox, **ongoing work**: up to six goals under way as cards, those that
-wait for a person first, and apart from them the goals **recently finished**, up to four of those
+urgent and the way to the Inbox, **ongoing work**: up to six goals under way as cards (one that waits for the
+person's own decision is said by that line and is no card; one that waits for someone else is), and apart from them the goals **recently finished**, up to four of those
 that ended in the last two days; each card with its state, its chain and
 how many of its steps are checked, its cost, one line (what it is doing, what it needs, why its work
 has not started, as the queue says it, or what came of it; a goal with no run at a runner reads
-waiting, never running) and, when it needs the person, one button. Above the box, whatever stops work in the
+waiting, never running). Above the box, whatever stops work in the
 workspace (the blockers of its readiness, and a model that does not answer) is said, each with the
 way to put it right; it names the model, says why it does not answer and leads to where it is changed
 (the settings of the workspace the model comes from, else whom to ask). The sample goal's card says
@@ -1803,12 +1804,17 @@ showing what it last read and sends nothing; a goal being typed is kept.
 
 ### The page of a goal
 
+A goal is titled with its own words: the first line of what was asked, or, of a goal started from a Play, of the first text it was given
+(after the Play's own title where those words are fewer than four, and that title alone where it was given none), cut at a word after 80
+characters; the Play is said beside it. A path in those words is read as the
+name of its file.
+
 A goal's page leads with how it stands, not with its drawing. At its head: the title, one sentence
 (its state, how many steps are checked, its cost and time at work), a bar with one segment for each
 step, while it runs a line saying what Brain does now (the step, who is on it and what it uses or
 says; nothing of work that waits for a person, which the sentence and the decision say) and, for
 members, **Steer** (which says what will happen to the work that is kept and the plan), **Pause** or **Resume** and **Stop** (which keeps finished steps and files); a
-goal that failed or was stopped offers **Retry**. An ended goal offers an admin **Keep as
+goal that failed or was stopped offers **Retry**. Under Details an ended goal offers an admin **Keep as
 evaluation case** (see Evaluation cases): Brain's draft, the few lines a person decides, the whole
 text, and a check that it was read. A goal of an evaluation offers only Stop: its page is the
 report (each tool's test, each case's runs with why one did not pass), and a replay's page says it
@@ -1818,9 +1824,27 @@ writes down as a skill leads to that learning task. The bar fills only for finis
 way, one that needs a person and one that failed differ in shape as well as colour. **Evidence** is
 a view behind its tab, the one way to it. The head, the tabs and the cost and time stand in the same
 place on every view; the plan and the timeline widen below the tabs only. It has four views
-(`?view=`), the first being the thread of the goal, which has no name in the address:
+(`?view=`), the first being the thread of the goal, which has no name in the address.
 
-- the **conversation** (a goal of an evaluation and a question put in a conversation have no questions put to them: theirs is the **summary**), one thread of turns in the order they happened, each with its role (you, Brain, Brain at work, Brain needs you, documents): **you**, the goal's words and documents as a bubble; **What Brain understood**: the
+**A goal that has ended opens on what came of it**, before the thread of how it was done:
+
+- the **file that was asked for**, by its name, with **Download**, and the pictures of its pages where the run that saved it saved them too. It is the
+  file a step's `verify` or what done means names, when it is of a kind a person opens (Word, Excel, PowerPoint, PDF, a web page, a zip); where none is
+  named, every such file saved at the top of `/out`; where there is none, the texts saved there. The other files a person opens follow it, and
+  all the rest (data, sources, scripts, pictures) are **working files**, closed until asked for. The pictures of a file are those saved in the same
+  run under `pages/<its name>/`, or directly under `pages/` for the first file; where a check counted another number of pages, none is shown;
+- the **verdict** of its last review: who gave it, whether it passed, the score where there is one, and the rounds before it with theirs. What a review that
+  passed still remarks stands under **Before you send it**, and what one that did not pass found under **What is wrong with it**. A check
+  Brain made by code (a file is there, a command ran) is not a review and is never said as one;
+- what the agent says of it, its opening first and the whole when asked for, or why it failed and what looks into that; and the pull requests.
+
+A goal that waits for the person's own decision opens on that decision in the same place, before the thread; one that waits for someone else says so in the thread.
+A decision about a result shows the same three (the file, the verdict, the words), so a result reads the same while it is judged and after. Paths of the
+agent's own room (`/out/…`, `/work/.workspace/…`) are shown as the names of the files.
+
+The views:
+
+- the **conversation** (a goal of an evaluation and a question put in a conversation have no questions put to them: theirs is the **summary**), one thread of turns in the order they happened (under **How it was done** once the goal has ended), each with its role (you, Brain, Brain at work, documents): **you**, the goal's words and documents as a bubble; **What Brain understood**: the
   planner's summary and the agents it changed to fit their tasks, and **what done means** with what
   its checks found of each criterion and the files it must leave, changeable while the goal has not
   ended (a plan waiting to be confirmed shows it with the plan); **Progress**: where it stands (see
@@ -1828,14 +1852,12 @@ place on every view; the plan and the timeline widen below the tabs only. It has
   the steps in the order they run, each **Checked** (by whom), **Done**, **Skipped**, **Working**
   (who, at what, since when), **Next**, **Waiting** (for which step, or for what outside and until when, with **Wake now**), **Paused**, **Needs you** or
   **Failed** (why, with Retry); **As it works**, the agents' words and calls as panels that open and close with Enter and Space;
-  **what was said on the way**: directions and shared notes, newest first; **Needs you**,
-  every decision that waits anywhere in the goal, the longest waiting first, taken there as a card of the thread, once (a person
-  who cannot take one reads that it waits for someone else); the **result** and the files it leaves,
-  or why it failed and what looks into that; and then **the questions put to the goal** and Brain's answers (see The conversation of a goal),
-  with the composer at the foot of the thread, saying "Context: this goal". **Details** (the version of the files, the tokens used, every attempt and the way to the plan's
+  **what was said on the way**: directions and shared notes, newest first, a long one cut after its opening; every decision that waits anywhere in the goal,
+  the longest waiting first, taken there, once (a person
+  who cannot take one reads that it waits for someone else); and then **the questions put to the goal** and Brain's answers (see The conversation of a goal),
+  with the composer at the foot of the thread, one line until it holds words, saying "Context: this goal". **Details** (the version of the files, the tokens used, every attempt and the way to the plan's
   graph) close the thread. Beside the thread, where the page is wide enough, a quieter side panel: cost, time at work and since the start,
-  the **proof** once the goal has ended (a summary, the whole of it when asked for), the goal's limits, the files and pull requests it leaves, and "Progress saved 2 minutes ago"
-  while work runs (cost and time on every view, the rest beside the thread and the evidence). On a
+  the **proof** once the goal has ended (a summary, the whole of it when asked for), the goal's limits, and, while work runs, the files and pull requests it has left so far and "Progress saved 2 minutes ago" (cost and time on every view, the rest beside the thread and the evidence). On a
   narrower page cost and time stand under the head and the rest after the
   thread. The row of a goal that is one
   agent's own work, with no step under it, leads to its evidence;
@@ -1934,10 +1956,12 @@ tried before it is approved): the list says how the trial stands, and approval w
 The Inbox is headed by the person's daily digest (see The daily digest) while it has anything to say.
 
 Every decision is taken where it is listed, with everything it needs: the call as it will run, the
-result under check with its files, the plan to change, the candidates, the checkpoint's figures, the
+result under check with its file and the verdict of its last review (see The page of a goal), the plan to change, the candidates, the checkpoint's figures, the
 entry as it will read. A wide screen shows the list and the chosen decision side by side, a phone the
 list and then a page; **J** and **K** move, **Enter** opens, and no single key decides; the address
-names the item (`?item=`), so a link opens it. Once something is decided, the next takes its place.
+names the item (`?item=`), so a link opens it. A result whose last review did not pass is said so in the list by the first thing that review found, and
+**Send back** is its first button: with nothing written it sends the review's own remarks, so a person writes only what they would add. What
+is long (findings, the agent's words) is cut after its opening, so that the buttons stay near what they decide. Once something is decided, the next takes its place.
 The counts of the navigation and the switcher, the Inbox's own title and Home's banner count exactly
 what the Inbox lists. A long list is kept readable by words and grouping: a person may search the decisions by what they say,
 and group them by workspace, goal or kind (each group says how many it holds; a goal with one decision has no heading, its card says the same) instead of by urgency; under a words search each kind's count is what the words leave, so a chip's number is the number of rows that follow it, and the title keeps counting everything that waits; the list goes on

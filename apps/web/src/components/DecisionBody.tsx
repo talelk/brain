@@ -8,10 +8,12 @@ import { usePlace } from "../data/session";
 import { t } from "../i18n";
 import { titleOf } from "../lib/format";
 import { mayDecide, ofGoal, roleAtLeast } from "../lib/model";
-import { resultFiles } from "../lib/progress";
+import { plainPaths, resultFiles } from "@brain/contracts/came";
 import { writtenOut } from "../lib/answer";
 import { said } from "../lib/said";
 import { ApprovalView } from "./ApprovalView";
+import { CameFiles, Reviewed } from "./Came";
+import { Opening } from "./Opening";
 import { Checkpoint } from "./Checkpoint";
 import { Markdown } from "./Markdown";
 import { OutcomePanel } from "./Outcome";
@@ -19,6 +21,7 @@ import { Outputs } from "./Outputs";
 import { Answered } from "./Shown";
 import { PlanEditor } from "./PlanEditor";
 import { Reconcile } from "./Reconcile";
+import { CheckLine } from "./Records";
 import { ReplanDecision } from "./Replan";
 import { Verifications } from "./Verifications";
 import { Failure } from "./ui/states";
@@ -54,45 +57,52 @@ function Answer(props: Deciding & { question: string }): JSX.Element {
   );
 }
 
-/** What a person is asked to judge: a result as it reads, and the files kept with it. */
-function Judged(props: { result: string | null; files: Task["artifacts"]; /** The step's answer as data, shown as the card it fits. */ record?: Pick<Task, "output" | "play" | "stepId" | "result">; /** What it is called, where it is not a result to judge. */ heading?: string }): JSX.Element {
+/** What a person is asked to judge: the files kept with a result, the result as it opens, and the step's answer as data. */
+function Judged(props: { result: string | null; /** The task whose files and answer are judged. */ record?: Task; /** The files of one of several results. */ files?: Task["artifacts"]; /** What it is called, where it is not a result to judge. */ heading?: string }): JSX.Element {
   const heading = (): string => props.heading ?? t("need.result");
+  const files = (): Task["artifacts"] => props.files ?? resultFiles(props.record as Task);
   return (
-    <Show when={props.result || props.files.length > 0 || props.record?.output}>
-      <section class="mb-4 flex flex-col gap-2 last:mb-0" aria-label={heading()} data-testid="judged">
+    <Show when={props.result || files().length > 0 || props.record?.output}>
+      <section class="mb-4 flex flex-col gap-3 last:mb-0" aria-label={heading()} data-testid="judged">
         <h3 class="t-meta font-semibold text-ink-3">{heading()}</h3>
-        <Show when={props.result && !writtenOut(props.result, props.record?.output)}><div class="max-h-80 overflow-auto rounded-card bg-paper px-4 py-3" tabindex="0"><Markdown text={said(props.result ?? "")} /></div></Show>
+        <Show when={props.files === undefined && props.record} fallback={<Show when={files().length > 0}><Outputs files={files().map((file) => ({ name: file.name, bytes: file.bytes, url: artifactUrl(file.digest) }))} /></Show>}>{(record) => <CameFiles record={record()} />}</Show>
+        <Show when={props.result && !writtenOut(props.result, props.record?.output)}><Opening><Markdown text={plainPaths(said(props.result ?? ""))} /></Opening></Show>
         <Show when={props.record?.output ?? null}>{(output) => <div data-testid="judged-answer"><Answered value={output()} play={props.record?.play ?? null} step={props.record?.stepId ?? null} /></div>}</Show>
-        <Show when={props.files.length > 0}><Outputs files={props.files.map((file) => ({ name: file.name, bytes: file.bytes, url: artifactUrl(file.digest) }))} /></Show>
       </section>
     </Show>
   );
 }
 
 /**
- * What the check that left a task to a person found. A check Brain made by code is said from its rows, in the page's language; any other in
- * its own words.
+ * What the check that left a task to a person found, under who gave it. A check Brain made by code is said from its rows, in the page's
+ * language; any other in its own words, as they open.
  */
 function Found(props: { record: Task; findings: string }): JSX.Element {
-  const rows = () => {
-    const last = props.record.checks.filter((check) => check.taskId === props.record.id && check.round === props.record.round).at(-1);
-    return last?.by.id === "brain" && !last.pass && last.verification?.length ? last.verification : undefined;
-  };
-  return <Show when={rows()} fallback={<div class="rounded-card bg-paper px-4 py-3"><Markdown text={props.findings} /></div>}>{(found) => <Verifications rows={found()} />}</Show>;
+  const last = () => props.record.checks.filter((check) => check.taskId === props.record.id && check.round === props.record.round).at(-1);
+  const rows = () => { const check = last(); return check?.by.id === "brain" && !check.pass && check.verification?.length ? check.verification : undefined; };
+  const review = () => { const check = last(); return check && check.by.id !== "brain" && !check.pass ? check : undefined; };
+  return (
+    <Show when={rows()} fallback={
+      <div class="flex flex-col gap-2">
+        <Show when={review()}>{(check) => <CheckLine check={check()} />}</Show>
+        <Opening><Markdown text={plainPaths(props.findings)} /></Opening>
+      </div>
+    }>{(found) => <Verifications rows={found()} />}</Show>
+  );
 }
 
 /** A person's own check or sign-off: pass it, or send it back with what to fix. */
-function Verdict(props: { workspaceId: string; taskId: string; passLabel: string; /** What sending it back does, where that is not "the agent fixes this". */ back?: { readonly label: string; readonly help: string } }): JSX.Element {
+function Verdict(props: { workspaceId: string; taskId: string; passLabel: string; /** What the review that did not pass found: sending it back comes first, and says this where the person writes nothing. */ remarks?: string | undefined; /** What sending it back does, where that is not "the agent fixes this". */ back?: { readonly label: string; readonly help: string } }): JSX.Element {
   const [findings, setFindings] = createSignal("");
-  const check = useAction(async (pass: boolean) => { await command("task.check", { workspaceId: props.workspaceId, taskId: props.taskId, pass, findings: findings() }); setFindings(""); done(t(pass ? "toast.passed" : "toast.sentBack")); });
+  const said = (): string => findings().trim() || (props.remarks ?? "").trim();
+  const check = useAction(async (pass: boolean) => { await command("task.check", { workspaceId: props.workspaceId, taskId: props.taskId, pass, findings: pass ? findings() : said() }); setFindings(""); done(t(pass ? "toast.passed" : "toast.sentBack")); });
+  const pass = (first: boolean): JSX.Element => <Button variant={first ? "solid" : "outline"} {...(first ? { theme: "blue" as const } : {})} size="md" loading={check.busy()} disabled={offline()} onClick={() => void check.run(true)}>{props.passLabel}</Button>;
+  const back = (first: boolean): JSX.Element => <Button variant={first ? "solid" : "outline"} {...(first ? { theme: "blue" as const } : {})} size="md" disabled={offline() || check.busy() || said() === ""} onClick={() => void check.run(false)}>{props.back?.label ?? t("verdict.sendBack")}</Button>;
   return (
     <div class="flex flex-col gap-3">
-      <Textarea size="md" label={t("verdict.findings")} description={props.back?.help ?? t("verdict.findings.help")} rows={3} value={findings()} onInput={(event) => setFindings(event.currentTarget.value)} />
+      <Textarea size="md" label={t("verdict.findings")} description={props.remarks ? t("verdict.findings.kept") : props.back?.help ?? t("verdict.findings.help")} rows={2} value={findings()} onInput={(event) => setFindings(event.currentTarget.value)} />
       <Failure error={check.error()} />
-      <div class="flex flex-wrap gap-2">
-        <Button variant="solid" theme="blue" size="md" loading={check.busy()} disabled={offline()} onClick={() => void check.run(true)}>{props.passLabel}</Button>
-        <Button variant="outline" size="md" disabled={offline() || check.busy() || findings().trim() === ""} onClick={() => void check.run(false)}>{props.back?.label ?? t("verdict.sendBack")}</Button>
-      </div>
+      <div class="flex flex-wrap gap-2"><Show when={props.remarks} fallback={<>{pass(true)}{back(false)}</>}>{back(true)}{pass(false)}</Show></div>
     </div>
   );
 }
@@ -119,9 +129,9 @@ function GoalVerdict(props: { workspaceId: string; record: Task; findings: strin
         <p class="mb-1.5 t-meta font-semibold text-ink-3">{t(failed() ? "need.goal.open.list" : "need.goal.judge.list")}</p>
         <ul class="mb-4 flex list-disc flex-col gap-1 ps-5 t-text text-ink marker:text-ink-3" data-testid="goal-open"><For each={waives()}>{(line) => <li><bdi>{line}</bdi></li>}</For></ul>
       </Show>
+      <Judged record={props.record} result={props.record.result} />
       <Show when={props.findings}><Disclosure class="mb-4" summary={t("need.goal.findings")}><Found record={props.record} findings={props.findings} /></Disclosure></Show>
-      <Judged record={props.record} result={props.record.result} files={resultFiles(props.record)} />
-      <Verdict workspaceId={props.workspaceId} taskId={props.record.id} passLabel={t(failed() ? "need.goal.accept" : "verdict.pass")} back={{ label: t("need.goal.more"), help: t("need.goal.more.help") }} />
+      <Verdict workspaceId={props.workspaceId} taskId={props.record.id} passLabel={t(failed() ? "need.goal.accept" : "verdict.pass")} remarks={failed() ? props.findings : undefined} back={{ label: t("need.goal.more"), help: t("need.goal.more.help") }} />
     </>
   );
 }
@@ -235,7 +245,7 @@ export default function Body(props: Deciding): JSX.Element {
       </Match>
       <Match when={props.need.kind === "check" && props.need.cause === "unchanged"}>
         <p class="mb-3 t-text text-ink-2" data-testid="nothing-changed">{t("need.unchanged.text")}</p>
-        <Judged record={props.record} result={props.record.result ?? answerOf(props.record)} files={resultFiles(props.record)} heading={t("need.unchanged.answer")} />
+        <Judged record={props.record} result={props.record.result ?? answerOf(props.record)} heading={t("need.unchanged.answer")} />
         <Verdict workspaceId={props.workspaceId} taskId={props.record.id} passLabel={t("need.unchanged.accept")} back={{ label: t("need.unchanged.again"), help: t("need.unchanged.help") }} />
       </Match>
       <Match when={props.need.kind === "check" && props.need}>
@@ -245,13 +255,14 @@ export default function Body(props: Deciding): JSX.Element {
           <Show when={unproven(props.record)}><p class="mb-2 t-text text-ink-2" data-testid="check-waives">{t("need.check.waives")}</p></Show>
           <Show when={failed().findings}><div class="mb-4"><Found record={props.record} findings={failed().findings} /></div></Show>
           {/* A bad answer or a conflict says all there is in its findings. */}
-          <Show when={!failed().cause}><Judged record={props.record} result={props.record.result} files={resultFiles(props.record)} /></Show>
-          <Verdict workspaceId={props.workspaceId} taskId={props.record.id} passLabel={t("verdict.pass")} />
+          <Show when={!failed().cause}><Judged record={props.record} result={props.record.result} /></Show>
+          <Verdict workspaceId={props.workspaceId} taskId={props.record.id} passLabel={t("verdict.pass")} remarks={failed().findings} />
         </>)}
       </Match>
       <Match when={props.need.kind === "sign-off"}>
         <p class="mb-3 t-text text-ink-2">{t("need.sign-off.text")}</p>
-        <Judged record={props.record} result={props.record.result} files={resultFiles(props.record)} />
+        <div class="mb-4"><Reviewed record={props.record} /></div>
+        <Judged record={props.record} result={props.record.result} />
         <Verdict workspaceId={props.workspaceId} taskId={props.record.id} passLabel={t("verdict.signOff")} />
       </Match>
       <Match when={props.need.kind === "judge" && props.need}>{(asked) => <Candidates workspaceId={props.workspaceId} record={props.record} ids={asked().attemptIds} />}</Match>

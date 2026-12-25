@@ -3573,6 +3573,9 @@
           },
           "digest": {
             "type": "boolean"
+          },
+          "startedIn": {
+            "type": "string"
           }
         },
         "required": [
@@ -4141,6 +4144,9 @@
           "unpriced": {
             "const": true
           },
+          "tokens": {
+            "type": "number"
+          },
           "updatedAt": {
             "type": "number"
           }
@@ -4514,6 +4520,9 @@
           },
           "unpriced": {
             "const": true
+          },
+          "tokens": {
+            "type": "number"
           },
           "createdAt": {
             "type": "number"
@@ -7373,6 +7382,9 @@
           "unpriced": {
             "const": true
           },
+          "tokens": {
+            "type": "number"
+          },
           "createdAt": {
             "type": "number"
           },
@@ -8385,6 +8397,9 @@
           },
           "unpriced": {
             "const": true
+          },
+          "tokens": {
+            "type": "number"
           },
           "createdAt": {
             "type": "number"
@@ -10052,6 +10067,9 @@
           },
           "unpriced": {
             "const": true
+          },
+          "tokens": {
+            "type": "number"
           },
           "createdAt": {
             "type": "number"

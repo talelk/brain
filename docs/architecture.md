@@ -1021,7 +1021,7 @@ what it holds has an attempt offered or running: the screens show it as waiting)
   An approval carries `rootTaskId` and `goalTitle`, and `applied {at}` once a `workspace.fix` it allowed was made (the
   goal's page then shows its preview with a way to each thing); a note and a pull request carry the `taskId` they belong to.
   A task summary carries `microUsd`, of a goal its whole tree's, and `unpriced` where a run used tokens of a model the
-  task's files give no price and reports no cost (one reading of its usage rows); Home's goals carry the same two, and
+  task's files give no price and reports no cost (one reading of its usage rows), with `tokens` where none of it is priced; Home's goals carry the same three, and
   `changed` on a done goal in which a `workspace.fix` was approved and made, whose line says so.
   `tasks.list` takes `rootsOnly` and `search` (title or goal text, case-insensitive), both applied before `limit`, and
   `order` (`newest`, the default, or `oldest`), so a page holds the newest or oldest matches (a search of words reads the
@@ -2182,7 +2182,7 @@ Twelve files in `src/screens`; what a screen is made of is in `src/components` (
 - **SignIn**: sign-in and first-run setup (`AuthLayout`, the logo once): Email, Name and Password; the setup token is
   asked for only when the address did not carry it or it was refused.
 - **Home** (`/` and `/w/<slug>`): "What do you want to accomplish?". Across workspaces it works in one the person may
-  start goals in (`lib/home.ts`, the last chosen kept in the browser) and reads `overview`; of one workspace it reads
+  start goals in (`lib/home.ts`: the last chosen, kept in the browser, else `me.startedIn`, where they last started a goal) and reads `overview`; of one workspace it reads
   `overview` with its id. `components/home/`: `ConnectModel` in the goal box's place while there is no model, and
   `SampleGoal` before the first goal (its line asks `health` whether the model answers); `GoalBox` (a chosen Play, also `?play=`, turns it into the Play's inputs; the draft
   kept per workspace; while a goal is typed, `playFor` offers a Play whose words it says, matched in the browser; for an
@@ -2192,7 +2192,7 @@ Twelve files in `src/screens`; what a screen is made of is in `src/components` (
   draft kept in `sessionStorage`, "Let Brain draft it" starts a set-up, a schedule opens `ScheduleDialog` filled in);
   `Suggested` (`orderedPlays`, never `set-up`, four and an "All Plays" sheet searched with `lib/commands.ts`);
   `NeedsBanner` (`inbox` with `limit: 2`); `Ongoing` (cards of `overview.goals` with `ChainProgress`, split by
-  `splitGoals` into six under way and four ended lately, the queue line and "See all work"). Above the box
+  `splitGoals` into six under way, without those that wait for the person's own decision, and four ended lately, the queue line and "See all work"). Above the box
   `Blockers` (`components/Readiness.tsx`) lists `health.readiness` blockers, a record that does not verify and silent models (`lib/readiness.ts`), each
   with its Fix link or, for a model, `components/ModelFix.tsx` (`health.models` names each entry's model and, for an
   inherited one, the admin workspace to an instance admin). A person who may not start work gets no box. Plays are
@@ -2316,13 +2316,15 @@ Twelve files in `src/screens`; what a screen is made of is in `src/components` (
   kept said first, Pause or Resume, Stop or Retry) and four tabs (`?view=`). One grid for every view: the head and a
   column of at most 760 px start at the same edge, with a 280 px rail beside them where the page's content box is at least
   1100 px (a container query), else cost and time under the head and the rest after the column (the rail's two parts are
-  grid areas of their own). The rail holds cost and time on every view, and limits, deliverables (eight of them: those saved
-  at the top before those in a folder, the last saved first) and "Progress saved" on the summary and the evidence; the plan and the timeline widen under the tabs to the end of the page. The scroller keeps
+  grid areas of their own). The rail holds cost and time on every view, and limits and "Progress saved" on the summary and the evidence, with the
+  files left so far (eight of them) while work runs. What came of a goal is worked out by `packages/contracts/src/came.ts` (pure, shared: which file was asked for, the pictures of its
+  pages, the reviews with the verdict last, paths of an agent's room as file names) and drawn by `components/Came.tsx` (`CameFiles`, `Reviewed`, `Opening`), which the goal's page,
+  `DecisionBody` and the proof card share: it stands before the thread once the goal has ended, and so does the decision of one that waits for the person; the plan and the timeline widen under the tabs to the end of the page. The scroller keeps
   the room of its scroll bar (`scrollbar-gutter`), so nothing moves between a short view and a long one. It and the plan read
   `task.get` with `view: "summary"`; the evidence (`Steps.tsx`, grouped by step) and the timeline read it whole. A step
   (`?link=`) opens in a side sheet (`StepSheet`, 560 px at most, the whole screen on a phone) with its own record. The
   plan is `TaskGraph.tsx` (columns by what each waits for, read from the top in a pane narrower than 560 px) with
-  `PlanEditor` under it while sub-tasks have not started. A goal whose approvals hold an `applied` `workspace.fix` leads its summary with what was changed (`Changes`: `ChangePreview` with a way to each thing) and titles its result as the agent's proposal; money is written by `costOf` (`lib/format.ts`: "at least" or "not priced" where `unpriced`). The head's times and a step's timer read the time every second.
+  `PlanEditor` under it while sub-tasks have not started. A goal whose approvals hold an `applied` `workspace.fix` leads its summary with what was changed (`Changes`: `ChangePreview` with a way to each thing) and titles its result as the agent's proposal; money is written by `costOf` (`lib/format.ts`: "at least" where part of it is `unpriced`, the `tokens` it used where all of it is). The head's times and a step's timer read the time every second.
   The **Timeline** is a Gantt of the attempts built by
   `lib/timeline.ts` (pure: time scale with zoom and pan, row and lane packing, critical path), with bars at least 8 px
   wide, no word in one under 40 px, an axis that counts from the start for a short goal, and under 640 px its table first.

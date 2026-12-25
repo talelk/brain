@@ -2,6 +2,7 @@ import { createSignal, For, Show, type JSX } from "solid-js";
 import { A } from "@solidjs/router";
 import { Button } from "@talelk/newui-atoms";
 import type { Attempt, Check, PullRequest, Task } from "@brain/contracts";
+import { plainPaths } from "@brain/contracts/came";
 import { useQuery } from "../data/api";
 import { usePlace } from "../data/session";
 import { t, tn } from "../i18n";
@@ -12,6 +13,7 @@ import { TaskDecision } from "./Decision";
 import { Markdown } from "./Markdown";
 import { Answered, Shown } from "./Shown";
 import { Verifications } from "./Verifications";
+import { Opening } from "./Opening";
 import { Keyed } from "../lib/keyed";
 import { Failure, Loading } from "./ui/states";
 import { Icon } from "./ui/Icon";
@@ -19,17 +21,26 @@ import { routeWords } from "../lib/route";
 
 /** The parts of a task's record that its page, its steps and its evidence show alike. */
 
+/** A check in one line: whether it passed, who made it, in which round and with what score. */
+export function CheckLine(props: { check: Check; children?: JSX.Element }): JSX.Element {
+  return (
+    <p class="flex flex-wrap items-center gap-x-2 t-text">
+      <span class={`inline-flex items-center gap-1.5 font-semibold ${props.check.pass ? "text-ok" : "text-bad"}`}><Icon name={props.check.pass ? "lucide-badge-check" : "lucide-undo-2"} />{props.check.pass ? t("check.passed") : t("check.sentBack")}</span>
+      <span class="text-ink-2">{t(props.check.by.id === "brain" ? "check.byBrain" : props.check.by.kind === "agent" ? "check.byAgent" : "check.byPerson", { name: props.check.by.name, round: props.check.round })}</span>
+      <Show when={props.check.score !== null && props.check.by.id !== "brain"}><span class="text-ink-2">{t("check.score", { score: Math.round((props.check.score ?? 0) * 100) })}</span></Show>
+      {props.children}
+    </p>
+  );
+}
+
 /** One check: whether it passed, who made it and what they found. */
 function CheckRow(props: { check: Check; /** It judged the goal as a whole against what done means. */ whole: boolean }): JSX.Element {
   return (
     <li class="border-b border-rule py-3 last:border-b-0">
-      <p class="flex flex-wrap items-center gap-x-2 t-text">
-        <span class={`inline-flex items-center gap-1.5 font-semibold ${props.check.pass ? "text-ok" : "text-bad"}`}><Icon name={props.check.pass ? "lucide-badge-check" : "lucide-undo-2"} />{props.check.pass ? t("check.passed") : t("check.sentBack")}</span>
-        <span class="text-ink-2">{t(props.check.by.id === "brain" ? "check.byBrain" : props.check.by.kind === "agent" ? "check.byAgent" : "check.byPerson", { name: props.check.by.name, round: props.check.round })}</span>
+      <CheckLine check={props.check}>
         <Show when={props.whole}><span class="rounded-full border border-rule-2 px-2 t-meta font-medium text-ink-2">{t("check.whole")}</span></Show>
-        <Show when={props.check.score !== null && props.check.by.id !== "brain"}><span class="text-ink-2">{t("check.score", { score: Math.round((props.check.score ?? 0) * 100) })}</span></Show>
         <span class="ms-auto t-meta text-ink-3">{dateTime(props.check.at)}</span>
-      </p>
+      </CheckLine>
       {/* The findings of a check that ran something say what its rows say. */}
       <Show when={props.check.verification} fallback={<Show when={props.check.findings}><Markdown text={props.check.findings} breaks={props.check.by.kind === "person"} class="mt-2" /></Show>}>{(rows) => <Verifications rows={rows()} />}</Show>
     </li>
@@ -128,14 +139,15 @@ export const resultTitle = (task: Pick<Task, "state">): string => (task.state ==
 export const hasResult = (task: Pick<Task, "state" | "result" | "output">): boolean => task.result !== null || task.output !== null || task.state === "failed";
 
 /** What a task came to: its result, that it was skipped, or why it failed with what looks into that. */
-export function ResultText(props: { task: Task }): JSX.Element {
+export function ResultText(props: { task: Task; /** Long words are cut after their opening; a card, a proposed fix and its decision never are. */ brief?: boolean }): JSX.Element {
   const task = (): Task => props.task;
   const skipped = (): boolean => task().state === "done" && task().result === "skipped";
   /** The result is only the step's answer written out: the card shows it, and the words would repeat it. */
   const answerOnly = (): boolean => task().state === "done" && writtenOut(task().result, task().output);
   /** A result that may be the data of a card (the answer of a step, passed up to its goal): the cards decide, and the words are shown if it fits none. */
   const looksLikeData = (): boolean => task().state === "done" && task().output === null && typeof task().result === "string" && /^\s*[[{]/u.test(task().result as string);
-  const words = (): JSX.Element => <Markdown page titled={[resultTitle(task()), "Result"]} text={task().state === "stopped" ? said(task().result ?? "") : task().result ?? ""} />;
+  const cut = (text: JSX.Element): JSX.Element => (props.brief ? <Opening>{text}</Opening> : text);
+  const words = (): JSX.Element => cut(<Markdown page titled={[resultTitle(task()), "Result"]} text={plainPaths(task().state === "stopped" ? said(task().result ?? "") : task().result ?? "")} />);
   const why = (): string => task().result ?? task().attempts.filter((attempt) => attempt.taskId === task().id && attempt.failure).at(-1)?.failure?.detail ?? task().attempts.at(-1)?.failure?.detail ?? t("task.failed.unknown");
   return (
     <Show when={!skipped()} fallback={<p class="t-text text-ink-2">{t("task.skipped")}</p>}>
@@ -151,7 +163,7 @@ export function ResultText(props: { task: Task }): JSX.Element {
             {(output) => <section class="flex flex-col gap-2" aria-label={t("cards.answer")} data-testid="step-answer"><Show when={!answerOnly()}><h3 class="t-meta font-semibold text-ink-3">{t("cards.answer")}</h3></Show><Answered value={output()} play={task().play} step={task().stepId} /></section>}
           </Show>
         </>}>
-        <p class="whitespace-pre-wrap break-words rounded-card bg-bad-soft px-4 py-3 t-text text-bad" dir="auto">{said(why())}</p>
+        {cut(<p class="whitespace-pre-wrap break-words rounded-card bg-bad-soft px-4 py-3 t-text text-bad" dir="auto">{said(why())}</p>)}
         <Show when={task().heal}>{(heal) => <Healing heal={heal()} />}</Show>
       </Show>
     </Show>

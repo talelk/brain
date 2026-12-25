@@ -183,7 +183,10 @@ function Decisions(props: { workspaceId: string | undefined; slug: string | unde
     if (frame) watch.observe(frame);
     onCleanup(() => watch.disconnect());
   });
-  const choose = (key: string | undefined, replace = true): void => setSearch({ item: key }, { replace, scroll: false });
+  /** The decision the last press of a key moved to, ahead of the address and the focus, which follow a little later: the next press goes on from it. */
+  let here: string | undefined;
+  createRenderEffect(on(() => inbox.data()?.of, () => { here = undefined; }, { defer: true }));
+  const choose = (key: string | undefined, replace = true): void => { here = undefined; setSearch({ item: key }, { replace, scroll: false }); };
   const chosen = createMemo((): InboxItem | undefined => items().find((item) => item.key === search.item));
   /** Where the chosen item stood, so that the next one takes its place once it is decided. */
   let stood: { key: string; at: number } | undefined;
@@ -256,7 +259,7 @@ function Decisions(props: { workspaceId: string | undefined; slug: string | unde
       again();
     }
   });
-  const focusRow = (key: string): void => { queueMicrotask(() => { const row = frame?.querySelector<HTMLElement>(`[data-key="${CSS.escape(key)}"]`); row?.focus({ preventScroll: true }); }); };
+  const focusRow = (key: string): void => { queueMicrotask(() => { if (here !== undefined && here !== key) return; const row = frame?.querySelector<HTMLElement>(`[data-key="${CSS.escape(key)}"]`); row?.focus({ preventScroll: true }); }); };
   const focusDetail = (): void => { queueMicrotask(() => requestAnimationFrame(() => frame?.querySelector<HTMLElement>("#inbox-goal")?.focus())); };
   let waits: string | undefined;
   /** The presses of J that came while the next page was on its way: each is made when it lands, none is lost. */
@@ -269,6 +272,7 @@ function Decisions(props: { workspaceId: string | undefined; slug: string | unde
     const next = items()[at < 0 ? 0 : Math.max(0, Math.min(items().length - 1, at + step))];
     if (!next) return undefined;
     if (wide() || search.item !== undefined) choose(next.key);
+    here = next.key;
     if (wide() || search.item === undefined) { list?.reveal(indexOf(next.key)); focusRow(next.key); }
     return next.key;
   };
@@ -291,7 +295,7 @@ function Decisions(props: { workspaceId: string | undefined; slug: string | unde
     const step = event.key === "j" || (event.key === "ArrowDown" && inList) ? 1 : event.key === "k" || (event.key === "ArrowUp" && inList) ? -1 : 0;
     if (step !== 0 && items().length > 0) {
       event.preventDefault();
-      move(step, inList ? target.closest<HTMLElement>("[data-key]")?.dataset["key"] : search.item);
+      move(step, here !== undefined && indexOf(here) >= 0 ? here : inList ? target.closest<HTMLElement>("[data-key]")?.dataset["key"] : search.item);
     } else if (event.key === "Enter" && (target === document.body || target.id === "app-shell-content") && (search.item ?? items()[0]?.key)) {
       event.preventDefault();
       if (search.item === undefined) choose(items()[0]?.key, false);
@@ -371,7 +375,7 @@ function Decisions(props: { workspaceId: string | undefined; slug: string | unde
   return (
     <Page width="list" title={t("nav.inbox")} text={`${total() > 0 ? `(${total()}) ` : ""}${t("nav.inbox")}${props.name ? ` · ${props.name}` : ""}`}
       description={props.name ? t("inbox.text.workspace", { name: props.name }) : t("inbox.text")}>
-      <div ref={frame} class="min-w-0" data-inbox-frame>
+      <div ref={frame} class="min-w-0" data-inbox-frame onFocusIn={(event) => { const key = event.target.closest<HTMLElement>("[data-key]")?.dataset["key"]; if (key !== undefined && key !== here) here = undefined; }}>
         <Show when={inbox.data()} fallback={<Show when={inbox.error()} fallback={<Loading shape="table" />}><Failure error={inbox.error()} retry={inbox.refetch} /></Show>}>
           <Show when={search.item === undefined || wide() ? inbox.data()?.digest : undefined}>{(digest) => <Digest digest={digest()} />}</Show>
           <Show when={total() > 0 || filter() !== "all" || words() !== ""}>

@@ -1,3 +1,4 @@
+import { plainPaths } from "@brain/contracts/came";
 import { OPTIMIZE_PLAY, OPTIMIZER_AGENT } from "@brain/contracts/strategy";
 import { tKey, tn } from "../i18n";
 import { isolate } from "./format";
@@ -178,7 +179,7 @@ export function goalName(task: Named): string {
     const found = pattern.exec(task.title);
     if (found) return tKey(key, task.title, Object.fromEntries(Object.entries(found.groups ?? {}).map(([name, value]) => [name, isolate(value)])));
   }
-  return task.title;
+  return plainPaths(task.title);
 }
 
 /** The same of an entry of a list that names the goal beside the task. One of Brain's Optimize says so by its one step and agent. */

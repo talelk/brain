@@ -49,18 +49,12 @@ function Light(props: { record: Task; onAsk: (words: string | undefined) => void
   const send = (): void => { const words = text().trim(); if (words !== "") props.onAsk(words); };
   return (
     <Show when={place.can("member")} fallback={<p class="t-meta text-ink-3" data-testid="ask-viewer">{t("ask.viewer")}</p>}>
-      <div class="flex flex-col gap-3">
-        <div class="flex flex-col gap-1 rounded-card border border-dashed border-rule-2 px-4 py-3">
-          <p class="t-text font-semibold text-ink">{t("ask.empty")}</p>
-          <p class="t-text text-ink-2">{t("ask.hint")}</p>
-        </div>
-        <div class="flex flex-wrap gap-2" role="group" aria-label={t("ask.starters")}>
-          <For each={starters()}>{(words) => <Button type="button" variant="outline" size="sm" onClick={() => { setText(words); queueMicrotask(() => box?.focus()); }}>{words}</Button>}</For>
-        </div>
+      <div class="flex flex-wrap gap-2" role="group" aria-label={t("ask.starters")}>
+        <For each={starters()}>{(words) => <Button type="button" variant="outline" size="sm" onClick={() => { setText(words); queueMicrotask(() => box?.focus()); }}>{words}</Button>}</For>
       </div>
       <div class="composer-dock">
         <form class="composer" data-testid="ask-form" onSubmit={(event) => { event.preventDefault(); send(); }}>
-          <textarea ref={(element) => { box = element; }} aria-label={t("ask.label")} placeholder={t("ask.placeholder")} rows={1} maxlength={2000} value={text()} data-testid="ask-input" dir="auto" class="t-read"
+          <textarea ref={(element) => { box = element; }} aria-label={t("ask.label")} placeholder={t("ask.label")} rows={1} maxlength={2000} value={text()} data-testid="ask-input" dir="auto" class="t-read"
             onInput={(event) => setText(event.currentTarget.value)} onKeyDown={(event) => { if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) { event.preventDefault(); send(); } }} />
           <div class="composer-foot">
             <span class="context-chip"><Icon name="lucide-target" class="size-3" />{t("ask.context")}</span>

@@ -15,7 +15,7 @@ const CARD_BYTES = 1_000_000;
 export interface OutFile { readonly name: string; readonly bytes: number; readonly url: string }
 interface Dir { readonly name: string; readonly dirs: Map<string, Dir>; readonly files: OutFile[] }
 
-const ICONS = { text: "lucide-file-text", code: "lucide-file-code", table: "lucide-file-spreadsheet", image: "lucide-file-image", video: "lucide-file-video", archive: "lucide-file-archive", slides: "lucide-presentation", file: "lucide-file" } as const;
+export const ICONS = { text: "lucide-file-text", code: "lucide-file-code", table: "lucide-file-spreadsheet", image: "lucide-file-image", video: "lucide-file-video", archive: "lucide-file-archive", slides: "lucide-presentation", file: "lucide-file" } as const;
 
 function treeOf(files: readonly OutFile[]): Dir {
   const root: Dir = { name: "", dirs: new Map(), files: [] };
@@ -52,6 +52,8 @@ function Row(props: { file: OutFile }): JSX.Element {
   );
 }
 
+export const FileRows = (props: { files: readonly OutFile[] }): JSX.Element => <Folder dir={treeOf(props.files)} />;
+
 function Folder(props: { dir: Dir }): JSX.Element {
   return (
     <>
@@ -78,19 +80,29 @@ const manifestOf = (text: string): Manifest => {
   } catch { return {}; }
 };
 
-export function Outputs(props: { files: readonly OutFile[] }): JSX.Element {
+/** All of some files as one zip. */
+export function ZipAll(props: { files: readonly OutFile[] }): JSX.Element {
   const [busy, setBusy] = createSignal(false);
   const [failed, setFailed] = createSignal(false);
-  const [manifest] = createResource(() => props.files.find((file) => file.name === "manifest.json")?.url, async (url) => { const response = await fetch(url, { credentials: "same-origin" }); return response.ok ? manifestOf(await response.text()) : {}; });
-  const deliverable = (): OutFile | undefined => { const entry = manifest()?.entry; return entry ? props.files.find((file) => file.name === entry) : undefined; };
-  // A deliverable whose manifest names a card (`kind`) is read when it is small, and drawn as that card when its data has the shape.
-  const [named] = createResource(() => { const file = deliverable(); return file && /\.(json|diff|patch)$/u.test(file.name) && manifest()?.kind !== undefined && file.bytes <= CARD_BYTES ? file.url : undefined; }, async (url) => { const response = await fetch(url, { credentials: "same-origin" }); return response.ok ? await response.text() : undefined; });
   const zip = async (): Promise<void> => {
     setBusy(true); setFailed(false);
     try {
       await downloadZip(props.files, "results.zip");
     } catch { setFailed(true); } finally { setBusy(false); }
   };
+  return (
+    <div class="flex items-center gap-3">
+      <Button variant="outline" size="sm" iconLeft="lucide-archive" loading={busy()} onClick={() => void zip()}>{t("outputs.zip")}</Button>
+      <Show when={failed()}><span class="t-text text-bad">{t("outputs.failed")}</span></Show>
+    </div>
+  );
+}
+
+export function Outputs(props: { files: readonly OutFile[] }): JSX.Element {
+  const [manifest] = createResource(() => props.files.find((file) => file.name === "manifest.json")?.url, async (url) => { const response = await fetch(url, { credentials: "same-origin" }); return response.ok ? manifestOf(await response.text()) : {}; });
+  const deliverable = (): OutFile | undefined => { const entry = manifest()?.entry; return entry ? props.files.find((file) => file.name === entry) : undefined; };
+  // A deliverable whose manifest names a card (`kind`) is read when it is small, and drawn as that card when its data has the shape.
+  const [named] = createResource(() => { const file = deliverable(); return file && /\.(json|diff|patch)$/u.test(file.name) && manifest()?.kind !== undefined && file.bytes <= CARD_BYTES ? file.url : undefined; }, async (url) => { const response = await fetch(url, { credentials: "same-origin" }); return response.ok ? await response.text() : undefined; });
   return (
     <div class="flex flex-col gap-3">
       <Show when={deliverable()}>
@@ -103,13 +115,8 @@ export function Outputs(props: { files: readonly OutFile[] }): JSX.Element {
           </section>
         )}
       </Show>
-      <ul><Folder dir={treeOf(props.files)} /></ul>
-      <Show when={props.files.length > 1}>
-        <div class="flex items-center gap-3">
-          <Button variant="outline" size="sm" iconLeft="lucide-archive" loading={busy()} onClick={() => void zip()}>{t("outputs.zip")}</Button>
-          <Show when={failed()}><span class="t-text text-bad">{t("outputs.failed")}</span></Show>
-        </div>
-      </Show>
+      <ul><FileRows files={props.files} /></ul>
+      <Show when={props.files.length > 1}><ZipAll files={props.files} /></Show>
     </div>
   );
 }

@@ -1,6 +1,7 @@
 import { createSignal, For, onCleanup, Show, type JSX } from "solid-js";
 import { Button } from "@talelk/newui-atoms";
 import type { ProofSummary, Task, TaskProof, Uncertainty } from "@brain/contracts";
+import { reviewsOf } from "@brain/contracts/came";
 import { artifactText, artifactUrl, command, useAction } from "../data/api";
 import { DataBadge } from "./DataLevel";
 import { offline } from "../data/live";
@@ -11,6 +12,7 @@ import { plainAnswer } from "../lib/answer";
 import { plainText } from "../lib/markdown-parse";
 import { said } from "../lib/said";
 import { Markdown } from "./Markdown";
+import { CheckLine } from "./Records";
 import { Failure } from "./ui/states";
 import { Icon } from "./ui/Icon";
 import { StateWord } from "./ui/StateWord";
@@ -40,11 +42,12 @@ function allowed(base: PluralBase, n: number, failed = 0, unknown = 0): string[]
 
 function trustLines(summary: ProofSummary): string[] {
   const { criteria, verifications, checks, approvals, receipts } = summary;
-  const checked = [...counted("proof.checks.brain", checks.brain), ...counted("proof.checks.agent", checks.agent), ...counted("proof.checks.person", checks.person)];
+  // What code verified is one of the two lines: said as verifications, it is not said again as checks.
+  const checked = [...(verifications.total > 0 ? [] : counted("proof.checks.brain", checks.brain)), ...counted("proof.checks.agent", checks.agent), ...counted("proof.checks.person", checks.person)];
   return [
     ...(criteria.total > 0 ? [tn("proof.criteria", criteria.total, { met: criteria.met })] : []),
     ...(verifications.total > 0 ? [tn("proof.verifications", verifications.total, { passing: verifications.passing })] : []),
-    ...(checked.length > 0 ? checked : [t("proof.checks.none")]),
+    ...(checked.length > 0 || verifications.passing > 0 ? checked : [t("proof.checks.none")]),
     ...allowed("proof.approvals.person", approvals.person, approvals.personFailed, approvals.personUnknown),
     ...allowed("proof.approvals.standing", approvals.standing, approvals.standingFailed, approvals.standingUnknown),
     ...counted("proof.approvals.rule", approvals.rule ?? 0),
@@ -69,6 +72,10 @@ function openText(item: Uncertainty, task: Task): string {
   const step = task.subtasks.find((sub) => sub.title === sub.stepId && (item.text === sub.title || item.text.startsWith(`${sub.title}: `)));
   return step ? `${titleOf(step)}${item.text.slice(step.title.length)}` : item.text;
 }
+
+/** What is open of the work: that a model has no price says nothing of the result, and the goal's Details say it once. */
+const open_ = (summary: ProofSummary): Uncertainty[] => summary.open.filter((item) => item.kind !== "unpriced");
+const openCount = (summary: ProofSummary): number => summary.openCount - (summary.open.length - open_(summary).length);
 
 const CALLS: readonly Uncertainty["kind"][] = ["failed-call", "unknown-call"];
 
@@ -98,6 +105,8 @@ function keptWords(proof: TaskProof): string {
 export function ProofCard(props: { task: Task; proof: TaskProof }): JSX.Element {
   const place = usePlace();
   const proof = (): TaskProof => props.proof;
+  /** The last review, where it did not pass: the first thing to know of what was checked. */
+  const failed = () => { const last = reviewsOf(props.task).at(-1); return last && !last.pass ? last : undefined; };
   const [document_, setDocument] = createSignal<{ of: string; text: string }>();
   const [open, setOpen] = createSignal(false);
   const loaded = (): string | undefined => (document_()?.of === proof().files.markdown ? document_()?.text : undefined);
@@ -152,22 +161,23 @@ export function ProofCard(props: { task: Task; proof: TaskProof }): JSX.Element 
                     <p class="t-meta font-medium text-ink-3">{t("proof.baseline")}</p>
                     <p class="line-clamp-3 break-words t-text text-ink-2" dir="auto">{plainText(baseline().measured, true)}</p>
                     <p class="mt-2 t-meta font-medium text-ink-3">{t("proof.after")}</p>
+                    <p class="line-clamp-5 break-words t-text text-ink-2" dir="auto" data-testid="proof-excerpt">{plainAnswer(said(summary().result), t("cards.yes"), t("cards.no")) ?? plainText(said(summary().result))}</p>
                   </div>
                 )}
               </Show>
-              <Show when={plainAnswer(said(summary().result), t("cards.yes"), t("cards.no")) ?? plainText(said(summary().result))} fallback={<p class="mt-1 t-text text-ink-3">{t("proof.result.none")}</p>}>{(excerpt) => <p class={`line-clamp-5 break-words t-text text-ink-2 ${summary().baseline ? "" : "mt-1"}`} dir="auto" data-testid="proof-excerpt">{excerpt()}</p>}</Show>
               <Show when={left(summary()).length > 0}><p class="mt-2 t-meta text-ink-3">{left(summary()).join(" · ")}</p></Show>
             </Column>
             <Column title={t("proof.trust")}>
+              <Show when={failed()}>{(check) => <div class="mb-2"><CheckLine check={check()} /></div>}</Show>
               <ul class="flex flex-col gap-1">
                 <For each={trustLines(summary())}>{(line) => <li class="flex gap-2 t-text text-ink"><Icon name="lucide-dot" class="mt-0.5 size-4 shrink-0 text-ink-3" /><span class="min-w-0">{line}</span></li>}</For>
               </ul>
               <p class="mt-2 t-meta text-ink-3">{t("proof.receipt.note")}</p>
             </Column>
             <Column title={t("proof.open")}>
-              <Show when={summary().openCount > 0} fallback={<p class="t-text text-ink-2">{t("proof.open.none")}</p>}>
-                <ul class="flex flex-col gap-1.5" data-testid="proof-open"><For each={summary().open.slice(0, 6)}>{(item) => <Open item={item} task={props.task} />}</For></ul>
-                <Show when={summary().openCount > 6}><p class="mt-2 t-meta text-ink-3">{tn("proof.open.more", summary().openCount - 6)}</p></Show>
+              <Show when={openCount(summary()) > 0} fallback={<p class="t-text text-ink-2">{t("proof.open.none")}</p>}>
+                <ul class="flex flex-col gap-1.5" data-testid="proof-open"><For each={open_(summary()).slice(0, 6)}>{(item) => <Open item={item} task={props.task} />}</For></ul>
+                <Show when={openCount(summary()) > 6}><p class="mt-2 t-meta text-ink-3">{tn("proof.open.more", openCount(summary()) - 6)}</p></Show>
               </Show>
             </Column>
           </div>

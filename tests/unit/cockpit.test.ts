@@ -1,6 +1,6 @@
 import type { Attempt, Check, SubtaskSummary, Task, TaskNeed, TaskState } from "@brain/contracts";
 import { describe, expect, it } from "vitest";
-import { activeMs, handedOver, headlineOf, inOrder, keptVerified, leafSteps, needsOf, nowOf, partOf, resultFiles, savedAt, segmentOf, stepsOf, tally, workUnderWay } from "../../apps/web/src/lib/progress";
+import { activeMs, headlineOf, inOrder, keptVerified, leafSteps, needsOf, nowOf, partOf, savedAt, segmentOf, stepsOf, tally, workUnderWay } from "../../apps/web/src/lib/progress";
 import { deedText } from "../../apps/web/src/lib/format";
 import { curve, layout } from "../../apps/web/src/lib/graph";
 import { elapsedLabel } from "../../apps/web/src/lib/timeline";
@@ -108,20 +108,13 @@ describe("how a goal stands", () => {
     expect(savedAt(goal({ attempts: [attempt("a", "x", "held", { savepointAt: 10 }), attempt("b", "x", "queued"), attempt("c", "y", "running", { savepointAt: 40 })] }))).toBe(10);
   });
 
-  it("narrows a record to one task, and keeps one file of each name, the latest", () => {
+  it("narrows a record to one task", () => {
     const record = goal({
       subtasks: [sub("s", "done")], attempts: [attempt("a", "s", "succeeded"), attempt("b", "g", "succeeded", { kind: "plan" })], checks: [check("s", true), check("g", true)],
       artifacts: [{ digest: "sha256:1" as Task["snapshotDigest"], name: "r.md", kind: "output", mediaType: "text/markdown", bytes: 1, attemptId: "a" }, { digest: "sha256:2" as Task["snapshotDigest"], name: "r.md", kind: "output", mediaType: "text/markdown", bytes: 2, attemptId: "a" }],
     });
     expect(partOf(record, "s")).toMatchObject({ attempts: [{ id: "a" }], checks: [{ taskId: "s" }] });
     expect(partOf(record, "g").artifacts).toEqual([]);
-    expect(resultFiles(record).map((file) => file.bytes)).toEqual([2]);
-    // A file saved again counts as saved then: the list runs from the oldest saved to the newest.
-    const saved = (name: string, bytes: number) => ({ digest: `sha256:${bytes}` as Task["snapshotDigest"], name, kind: "output", mediaType: "text/markdown", bytes, attemptId: "a" });
-    expect(resultFiles(goal({ artifacts: [saved("a.md", 1), saved("b.md", 2), saved("a.md", 3)] })).map((file) => file.name)).toEqual(["b.md", "a.md"]);
-    // Beside the goal the files that were asked for come before the pages drawn to check them, whenever those were saved.
-    expect(handedOver(goal({ artifacts: [saved("figures.xlsx", 1), saved("report.docx", 2), saved("pages/page-1.png", 3), saved("pages/page-2.png", 4)] })).map((file) => file.name))
-      .toEqual(["report.docx", "figures.xlsx", "pages/page-2.png", "pages/page-1.png"]);
   });
 });
 

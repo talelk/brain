@@ -64,23 +64,26 @@ test("the goal is a thread of roles with its composer at the foot: asked in the 
   const { goal } = await setUp(stack);
   const library = watchLibrary(page);
   await signIn(page, stack);
+  // Home asks for the library once there are words to say something of.
+  await page.getByRole("textbox").first().fill("Summarise the tickets of the week");
   await expect.poll(() => library.length, { timeout: 15_000 }).toBeGreaterThan(0);
   library.length = 0;
   await page.goto(`${stack.url}/w/starter/tasks/${goal}`);
   await expect(page.getByTestId("goal-status")).toBeVisible();
-  // One ordered thread: the person's goal, Brain's reading and plan, its work, its result.
+  // What came of it stands first; under it one ordered thread: the person's goal, Brain's reading and plan, its work.
+  await expect(page.getByTestId("goal-result")).toBeVisible();
   const thread = page.getByTestId("goal-thread");
   await expect(thread).toBeVisible();
   const roles = await thread.locator("> li").evaluateAll((items) => items.map((item) => item.getAttribute("data-role")));
   expect(roles[0]).toBe("you");
-  expect(roles).toEqual(expect.arrayContaining(["brain", "tool", "result"]));
+  expect(roles).toEqual(expect.arrayContaining(["brain", "tool"]));
   await expect(page.getByTestId("goal-asked")).toContainText("Weekly report");
   // The proof, the cost and the limits are a side panel, not the column.
   await expect(page.getByTestId("goal-rail").getByTestId("proof")).toBeVisible();
   await expect(thread.getByTestId("proof")).toHaveCount(0);
   // The composer stands at the foot of the viewport, in the context of this goal, without scrolling to it.
   const form = page.getByTestId("ask-form");
-  await expect(form).toContainText("Context: this goal");
+  await expect(form.getByRole("textbox", { name: "Ask about this goal" })).toBeVisible();
   const view = page.viewportSize() ?? { width: 1440, height: 900 };
   const box = await form.boundingBox();
   expect((box?.y ?? 0) + (box?.height ?? 0)).toBeLessThanOrEqual(view.height);
@@ -210,17 +213,16 @@ test("every surface works with the chat library's chunk blocked @phone", async (
   await expect(detail.getByRole("button", { name: "Send the answer" })).toBeEnabled();
 });
 
-test("a decision that waits leads the thread, and the composer dock never covers the control that has the keyboard @phone", async ({ page, stack }) => {
+test("a decision that waits leads the page, and the composer dock never covers the control that has the keyboard @phone", async ({ page, stack }) => {
   test.setTimeout(120_000);
   const { waiting } = await setUp(stack);
   await signIn(page, stack);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`${stack.url}/w/starter/tasks/${waiting}`);
-  const thread = page.getByTestId("goal-thread");
-  await expect(thread.getByTestId("goal-needs")).toBeVisible();
-  // After what was asked and before the plan and the work.
-  const order = await thread.locator("[data-testid=goal-needs], [data-testid=goal-progress]").evaluateAll((parts) => parts.map((part) => part.getAttribute("data-testid")));
-  expect(order[0]).toBe("goal-needs");
+  await expect(page.getByTestId("goal-needs")).toBeVisible();
+  // It is what the person came for: before what was asked, the plan and the work.
+  const order = await page.locator("[data-testid=goal-needs], [data-testid=goal-thread], [data-testid=goal-progress]").evaluateAll((parts) => parts.map((part) => part.getAttribute("data-testid")));
+  expect(order.slice(0, 2)).toEqual(["goal-needs", "goal-thread"]);
   // The keyboard reaches the decision's last control above the composer.
   const last = page.getByTestId("goal-needs").getByRole("button").last();
   await last.focus();

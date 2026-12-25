@@ -31,12 +31,12 @@ export const money = (microUsd: number): string => (microUsd > 0 && microUsd < C
 export const sentenceStart = (words: string): string => words.charAt(0).toLocaleUpperCase(intlLocale()) + words.slice(1);
 
 /**
- * What something cost, as far as it is priced (docs/model.md, "Cost"): "at least" where part of it used a model with no price, and
- * "not priced" where none of it was, never $0.00 for work nobody priced.
+ * What something cost, as far as it is priced (docs/model.md, "Cost"): "at least" where part of it used a model with no price, and the
+ * tokens it used where none of it was, never $0.00 for work nobody priced.
  */
-export function costOf(of: { readonly microUsd: number; readonly unpriced?: true | undefined }): string {
+export function costOf(of: { readonly microUsd: number; readonly unpriced?: true | undefined; readonly tokens?: number | undefined }): string {
   if (!of.unpriced) return money(of.microUsd);
-  if (of.microUsd <= 0) return t("cost.unpriced");
+  if (of.microUsd <= 0) return of.tokens === undefined ? t("cost.unpriced") : t("queue.run.tokens", { n: count(of.tokens) });
   // "At least under a cent" says nothing: what is priced of it is under a cent, and not all of it is priced.
   return t(of.microUsd < CENT ? "cost.partly" : "cost.atLeast", { cost: money(of.microUsd) });
 }

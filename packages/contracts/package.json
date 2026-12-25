@@ -27,7 +27,8 @@
     "./startup": "./src/startup.ts",
     "./private": "./src/private.ts",
     "./documents": "./src/documents.ts",
-    "./images": "./src/images.ts"
+    "./images": "./src/images.ts",
+    "./came": "./src/came.ts"
   },
   "dependencies": {
     "ajv": "8.20.0",
