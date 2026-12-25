@@ -187,7 +187,8 @@ test("a question put on Home is answered in the same list, typed out, with the w
   await box.fill("What did the hello goal do?");
   const card = page.getByTestId("understood");
   await expect(card).toHaveAttribute("data-mode", "ask");
-  await expect(page.getByTestId("composer-turns")).toHaveAttribute("data-surface", /light|library/u);
+  // The library comes with the first words and draws the card once more, the same; from then on nothing remakes it.
+  await expect(page.getByTestId("composer-turns")).toHaveAttribute("data-surface", "library", { timeout: 20_000 });
   // A mode chosen with the keyboard keeps the keyboard and the reading's live region: the card is never remade by a keystroke or a choice.
   const reading = page.getByTestId("understood-reading");
   await reading.evaluate((node) => { (node as HTMLElement & { kept?: boolean }).kept = true; });
