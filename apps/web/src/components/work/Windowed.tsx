@@ -74,6 +74,8 @@ export function Windowed<T>(props: {
   onMount(() => {
     box = list?.closest<HTMLElement>("[data-windowed-box],[data-slot=app-shell-content]") ?? null;
     if (!box) return;
+    // Rows of a known height never move, so there is nothing for the browser to hold in place: its scroll anchoring would undo each `reveal`.
+    if (!props.measure) { const held = box; held.style.setProperty("overflow-anchor", "none"); onCleanup(() => held.style.removeProperty("overflow-anchor")); }
     box.addEventListener("scroll", soon, { passive: true });
     window.addEventListener("resize", soon);
     measure();
