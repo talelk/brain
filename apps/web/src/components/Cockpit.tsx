@@ -158,8 +158,9 @@ const Cell = (props: { label: string; value: string; note?: string | undefined }
  */
 export function GoalRail(props: { record: Task; more: boolean; /** The proof stands in the side panel of the thread; the evidence view holds it itself. */ proof: boolean }): JSX.Element {
   const now = useNow(1000);
-  /** What work under way has left so far: once it has ended this leads the page. */
-  const files = () => (hasEnded(props.record) ? [] : (() => { const came = cameOf(props.record); return [...came.asked, ...came.more, ...came.working]; })());
+  const mine = useMine(() => props.record);
+  /** What work under way has left so far: once it has ended, or waits for this person's verdict, this leads the page. */
+  const files = () => (hasEnded(props.record) || (mine() && needsOf(props.record).some((need) => need.needs?.kind === "check")) ? [] : (() => { const came = cameOf(props.record); return [...came.asked, ...came.more, ...came.working]; })());
   /** What a run used is what its replays did; its own goal does no work. */
   const run = () => (props.record.evaluation === "run" ? props.record.report : null);
   const since = (): number => (props.record.finishedAt ?? now()) - props.record.createdAt;
