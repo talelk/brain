@@ -110,6 +110,11 @@ export function SettingsForm(props: { snapshot: Snapshot; readOnly: boolean }): 
         <div class="max-w-sm"><SecretField label={t("settings.teams.webhook")} value={brain.teams?.webhook} onChange={(webhook) => set("teams", webhook ? { webhook, digest: brain.teams?.digest ?? true } : undefined)} disabled={props.readOnly} /></div>
         <Show when={brain.teams}>{(teams) => <div class="mt-4"><Switch label={t("settings.teams.digest")} description={t("settings.teams.digest.help")} checked={teams().digest !== false} onCheckedChange={(digest) => set("teams", { webhook: teams().webhook, digest })} disabled={props.readOnly} /></div>}</Show>
       </Group>
+      <Show when={session.bot() || brain.telegram}>
+        <Group title={t("health.delivery.telegram")}>
+          <Switch label={t("settings.telegram")} description={t("settings.telegram.help")} checked={brain.telegram === true} onCheckedChange={(on) => set("telegram", on || undefined)} disabled={props.readOnly} data-testid="telegram-switch" />
+        </Group>
+      </Show>
       <Group title={t("settings.webhook")} text={t("settings.webhook.text")}>
         <div class="grid gap-4 sm:grid-cols-2">
           <TextInput size="md" class="t-code" type="url" label={t("settings.webhook.url")} placeholder="https://ci.example.com/brain" value={brain.webhook?.url ?? ""} onInput={(event) => set("webhook", event.currentTarget.value.trim() === "" ? undefined : { secret: brain.webhook?.secret ?? "secret:brain-webhook", url: event.currentTarget.value.trim() })} disabled={props.readOnly} />

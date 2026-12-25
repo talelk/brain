@@ -64,12 +64,12 @@ export type CommandHandler<T extends CommandType, P = undefined> =
     run(ctx: Ctx, input: CommandInput<T>, prepared: P): CommandOutputs[T];
     /** Work that needs the change to be committed first (a sign-in of the account `run` made); it may put cookies on `ctx.cookies`. */
     after?(ctx: Ctx, input: CommandInput<T>, prepared: P): Promise<void>;
-    /** The answer holds a secret shown once: it is not kept, and a repeated key is refused instead of answered again. */
-    secretOutput?: boolean;
+    /** The answer holds a secret shown once: it is not kept, and a repeated key is refused instead of answered again. Of a command that only sometimes answers one, which inputs make it. */
+    secretOutput?: boolean | ((input: CommandInput<T>) => boolean);
   };
 export type QueryHandler<T extends QueryType> = (ctx: Ctx, input: QueryInput<T>) => QueryOutputs[T] | Promise<QueryOutputs[T]>;
 
-interface AnyCommand { prepare?: (ctx: Ctx, input: unknown) => Promise<unknown>; run: (ctx: Ctx, input: unknown, prepared: unknown) => unknown; after?: (ctx: Ctx, input: unknown, prepared: unknown) => Promise<void>; secretOutput?: boolean }
+interface AnyCommand { prepare?: (ctx: Ctx, input: unknown) => Promise<unknown>; run: (ctx: Ctx, input: unknown, prepared: unknown) => unknown; after?: (ctx: Ctx, input: unknown, prepared: unknown) => Promise<void>; secretOutput?: boolean | ((input: unknown) => boolean) }
 type AnyQuery = (ctx: Ctx, input: unknown) => unknown;
 
 /** Where each module registers the commands and queries it implements. One without a handler answers NOT_IMPLEMENTED. */
@@ -159,7 +159,7 @@ export async function runCommand(gov: Gov, caller: Caller, body: unknown): Promi
     if (again) return again.output;
     const made = handler.run(ctx, input, prepared);
     ran = true;
-    if (actorId) gov.db.prepare("INSERT INTO idempotency(actor_id, key, command, request_digest, response_json, created_at_ms) VALUES (?,?,?,?,?,?)").run(actorId, idempotencyKey, type, requestDigest, handler.secretOutput ? "" : JSON.stringify(made), ctx.now());
+    if (actorId) gov.db.prepare("INSERT INTO idempotency(actor_id, key, command, request_digest, response_json, created_at_ms) VALUES (?,?,?,?,?,?)").run(actorId, idempotencyKey, type, requestDigest, (typeof handler.secretOutput === "function" ? handler.secretOutput(input) : handler.secretOutput) ? "" : JSON.stringify(made), ctx.now());
     return made;
   }, type);
   if (ran) await handler.after?.(ctx, input, prepared);

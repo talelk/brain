@@ -35,6 +35,7 @@ The API and the web app (`apps/governor`).
 | `BRAIN_SMTP_URL` |  | a mail server for invitations and reset links; without it links are only copied |
 | `BRAIN_SMTP_FROM` |  | the sender of that mail |
 | `BRAIN_SMTP_INSECURE` |  | `1` allows a mail connection without encryption |
+| `BRAIN_TELEGRAM_TOKEN` |  | the token of this Brain's one Telegram bot, as @BotFather gives it; without it nobody talks to Brain from a chat. Two Brains cannot share a bot |
 | `LOG_LEVEL` | info | the least level logged: debug, info, warn or error |
 
 ## Runner

@@ -360,7 +360,7 @@ Everything else:
 
 | Table | Holds |
 |---|---|
-| `instance` | key/value: setup state, schema digest, audit key id, how far the audit log was read for Teams and the webhook (`cards_through`), each channel's cursor (`teams_cursor:<workspace>`, `webhook_cursor:<workspace>`: last event delivered or given up, tries, next try, first failure, last error), the place each stage of retention got to (`retention_forget:<workspace>`, `retention_expire:<workspace>`), and the verdict of the latest audit verification (`audit_problem`) |
+| `instance` | key/value: setup state, schema digest, audit key id, how far the audit log was read for the outbox (`cards_through`), each channel's cursor (`teams_cursor:<workspace>`, `webhook_cursor:<workspace>`, `telegram_cursor:<workspace>`: last event delivered or given up, tries, next try, first failure, last error, and for Telegram who was told already), a person's chat (`telegram_chat:<user>`: the chat, its workspace, its language and, for an hour, the files that wait for words), the one-time code that links one (`telegram_code:<user>`: a keyed digest and its end), the next message to ask Telegram for (`telegram_next`), the place each stage of retention got to (`retention_forget:<workspace>`, `retention_expire:<workspace>`), and the verdict of the latest audit verification (`audit_problem`) |
 | `workspaces` | id, slug, name, status, active snapshot digest |
 | `members` | workspace, user, role (`viewer`, `member`, `admin`); `instance_admins` lists the Brain's admins: admin of every workspace, and the only ones who create workspaces and manage runners, users and groups |
 | `groups`, `group_members`, `group_grants` | a named set of users and the role it gives on a workspace (`group_grants`); `access.ts` takes the highest of a person's own and their groups' roles |
@@ -508,7 +508,7 @@ Commands: `setup.create`, `workspace.create` (its input may carry `platform: "ad
 `cases` and an optional `candidate` of files that nothing writes, or with a `pack`), `task.confirm`
 (accept a proposed plan), `task.edit` (change, add or remove sub-tasks not yet started; `{op: "outcome"}` says anew what done means for a goal),
 `task.stop`, `task.steer` (a task's priority and pause, a goal's `instruction` and `keep` for its proof), `task.checkpoint` (continue a goal paused at its checkpoint, with an optional new goal written as a note; events `task.checkpointed` and `task.checkpoint_expired`; docs/model.md, "Checkpoints"), `task.retry`, `task.check` (a person's check or sign-off), `task.answer`,
-`approval.decide`, `memory.decide`, `token.create`, `token.revoke`, `runner.token` (a name and the trust `domains`), `runner.remove`; and for users (docs/model.md, Users, invitations and groups) `user.invite`, `invitation.revoke`, `invitation.accept` (public: it redeems an invitation or a reset link), `user.set` (instance role, active), `user.resetLink`, `session.revoke` (the caller's own, or any person's for an instance admin), `profile.set` (name, password), `group.set`, `group.delete`.
+`approval.decide`, `memory.decide`, `token.create`, `token.revoke`, `runner.token` (a name and the trust `domains`), `runner.remove`; and for users (docs/model.md, Users, invitations and groups) `user.invite`, `invitation.revoke`, `invitation.accept` (public: it redeems an invitation or a reset link), `user.set` (instance role, active), `user.resetLink`, `session.revoke` (the caller's own, or any person's for an instance admin), `profile.set` (name, password, digest, and `telegram`: `link` answers a one-time address, `unlink` ends the chat), `group.set`, `group.delete`.
 
 Queries: `setup.status`, `me`, `packs.list`, `workspace.get` (never the memory entries, documents and definition files of the manifest: nothing reads them whole, `memory.list`
 pages the entries; `view: "brief"` also gives each tool only as far as what it may do, where it runs and where it comes from, a
@@ -648,7 +648,7 @@ valid 7 days (a reset 1 day), single use, answered by one refusal whatever is wr
 nobody for a deactivated user, `session.create` is refused for one, and a refused sign-in of a deactivated account is answered like a wrong password and audited, deactivating or a forced sign-out deletes the sessions and ends the user's
 event streams, and every `/api/auth` route but the password sign-in is closed (there are no passkeys or second factor); sign-out is the audited `session.revoke`. Accepting an invitation is one transaction: the invitation is used up (and found still pending), the account and its credential made, the grants applied and the event appended together, so a revoke that comes in between leaves no account; the sign-in cookies are made after the commit (`after` of the command). The last admin of a workspace is counted through groups as well as `members`. Audit events keep a redacted address (`n***@example.com`), never the address. A session is the
 only credential of a person; another system uses a workspace's API token (below), and runners and attempts use their own. Outgoing mail (`BRAIN_SMTP_URL`, `BRAIN_SMTP_FROM`) is optional and best effort: the connection must be encrypted (`smtps://`, or STARTTLS) unless `BRAIN_SMTP_INSECURE=1`, messages carry Date and Message-ID, and the answer of `user.invite` says only that mail was handed over (`mail: "queued"`); the audit log records whether the server accepted it (`user.mail_accepted`, `user.mail_failed`), never that it arrived. Sign-ins
-and failed sign-ins of existing accounts are audit events; refused sign-ins are one row per account in a minute, the rest counted into one more row. The answers of `user.invite`, `user.resetLink`, `token.create` and `runner.token` are shown once. Such an answer is not
+and failed sign-ins of existing accounts are audit events; refused sign-ins are one row per account in a minute, the rest counted into one more row. The answers of `user.invite`, `user.resetLink`, `token.create`, `runner.token` and of a `profile.set` that links a chat are shown once. Such an answer is not
 kept for idempotency, and the same key sent again is refused.
 
 ## 5. Tasks and orchestration (`tasks/`)
@@ -1677,7 +1677,7 @@ and `blobs/:digest` (snapshot manifest and the files it names).
   later attempt reads it in its findings). Before it asks for approval the Governor
   checks the paths (a heal or a set-up: `brain.toml`, `agents/`, `tools/`, `plays/`, `memory/`, `docs/`; a learning task:
   `skills/<name>/` and the producer's `agent.toml`, of which only `skills` may change, adding the skills written), that the
-  folder would still be valid, that no heal, learning or set-up task adds an evaluation case, and that nothing of `FIX_LOCKED` (`contracts/src/files.ts`: `approvals`, `github`, `git`, `teams`, `webhook`,
+  folder would still be valid, that no heal, learning or set-up task adds an evaluation case, and that nothing of `FIX_LOCKED` (`contracts/src/files.ts`: `approvals`, `github`, `git`, `teams`, `webhook`, `telegram`,
   `platform`, `models`, `projects`, `visibility`, `runner_domain`, `data`, `learning`, `retention`, and under `limits` the goal
   limits, `max_subtasks`, `max_depth`, `stagnation_tokens`, `goal_storage_mb` and `archive_after_days`) changed, nor the `[budget]`, `[outcome]` or steps' `verify` of any Play, nor the definition or a file of a tool such a `verify`
   asks; the tool's description names each. A `run.sh` the change adds or alters (of the workspace or of a pack's sources) must have
@@ -1972,6 +1972,25 @@ still runs ends that run first.
   the same way after one try each and younger ones are kept.
   A change of the workspace's files, or `secret.set`, sets what waits to be tried at once. A channel that is slow or silent holds up only
   itself. Receivers de-duplicate by the CloudEvent `id`.
+- **The chat** (docs/model.md, "Talking to Brain from a chat"; `integrations/telegram*.ts`) is one bot, `BRAIN_TELEGRAM_TOKEN`.
+  Every request to Telegram goes through `askTelegram` or `fetchFile` (`telegram.ts`): the token is part of the address, so a
+  failure is said in fixed words and never quotes the error of the request. *Links* (`telegram-link.ts`) are `instance` keys, written with
+  `user.chat_linked` and `user.chat_unlinked` in the same transaction; a password change, a reset and a deactivation end one. The
+  code of a link is 32 random bytes, of which only a keyed digest is kept, for ten minutes and one use.
+  *What people say* (`telegram-hear.ts`): one loop asks `getUpdates` with a long poll, at most once a second, waits a second and asks again
+  without confirming, so that messages sent together are there together; each is handled, answered, and only then is
+  `telegram_next` moved past it. It becomes a command through `runCommand`, as the person, whose account and role are read
+  then, with the idempotency key `telegram:<bot>:<update_id>`: a message read twice finds the first answer before its words are read
+  again. The bot's id is part of both, and a `telegram_next` six days old is not sent, because a new bot and a quiet week start the
+  numbers anew. The goal a reply is about is read from the address in the bot's own message, which Telegram sends back with the
+  reply, so nothing is kept of what was sent; the address of a question ends in the number of its event (`#q<seq>`), and an
+  answer goes in only while that is the last thing its task asked for. The rule for a question is the composer's
+  (`contracts/src/question.ts`).
+  *What people hear* (`telegram-tell.ts`) is the outbox's channel `telegram`, a workspace's when `brain.toml` has `telegram = true`
+  and the Governor a token. An event goes to the person who started its goal, or, for a goal a schedule started, to the linked
+  people with at least the role `member`, each with the record as `task.get` answers it to them; one request each, the file asked for
+  (`cameOf`, at most 20 MB) with the words as its caption, else the words. The cursor keeps who was told when a try fails, so nobody
+  is told twice. A person who blocked the bot is unlinked, and what Telegram refuses for good is logged and passed.
 - Health: `GET /health/ready` answers when the process and its database do. The `health` query reports runners, whether
   each model's server answers (asked at most once a minute, waited for at most 1.5 s, else `pending`; each with what the entry calls and, when inherited, from where), the audit log's verification, and the time of the last
   backup: the modification time of `<data>/backup.marker`, which the backup command leaves; also `proofBytes` (what the

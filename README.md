@@ -60,6 +60,10 @@ as Brain would and runs each tool's `test.sh`, offline. `pnpm brain mcp-tools <u
 - An admin makes an **API token** for one workspace, with which another system starts and
   follows work. [docs/openapi.json](docs/openapi.json) publishes the API.
 - A workspace's `[webhook]` is sent what Teams is sent, as signed CloudEvents.
+- People start goals, answer questions and hear of results from **Telegram**. Make a bot with
+  @BotFather and start the Governor with its token in `BRAIN_TELEGRAM_TOKEN`; an admin turns it on
+  for a workspace in Settings, Connections (`telegram = true`), and each person links their chat on their
+  profile. Links open where `BRAIN_BASE_URL` says, so it must be an address their phone reaches.
 - [apps/mcp](apps/mcp/README.md) is an MCP server with which your own Claude plans work in a
   running Brain and optimises it.
 

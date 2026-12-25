@@ -16,6 +16,7 @@
 #   run/governor/        the Governor's one-use runner token (the deploy user)
 #   archive/             what earlier versions left: data-<time>/, config-<time>/. Never deleted by any deploy.
 #   docker-compose.yml, .env, runner.env, metrics.token          written by this script
+#   governor.env         written by hand, when there is one: more of the Governor's environment, such as BRAIN_TELEGRAM_TOKEN
 #   /etc/brain/          root's: host-commands.json (the only host commands that exist) and the store's copy of the public key
 #
 # Who may do what: the deploy user deploys and so uses Docker. Of Brain's services only brain-launcher is in the docker group, which is

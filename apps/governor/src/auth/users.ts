@@ -4,6 +4,8 @@ import type { Governor } from "../app";
 import type { Ctx, Gov } from "../dispatch";
 import { setInstance, tx } from "../db";
 import { digestOffKey } from "../integrations/digest";
+import { botId, botName } from "../integrations/telegram";
+import { endLink, newCode } from "../integrations/telegram-link";
 import { append, SYSTEM } from "../events";
 import { mailConfigured, sendMail } from "./mail";
 
@@ -139,6 +141,7 @@ export function registerUsers({ gov: { registry } }: Governor): void {
       if (link.kind === "reset") {
         ctx.db.prepare(`UPDATE account SET password=?, "updatedAt"=? WHERE "userId"=? AND "providerId"='credential'`).run(prepared.hash, at, prepared.userId);
         endSessions(ctx, prepared.userId);
+        endLink(ctx.db, prepared.userId, "password", actor);
         append(ctx.db, { type: "user.password_reset", subject: `user:${prepared.userId}`, payload: { userId: prepared.userId, invitationId: link.id }, actor });
         return { kind: "reset", userId: prepared.userId };
       }
@@ -176,6 +179,7 @@ export function registerUsers({ gov: { registry } }: Governor): void {
     if (input.active === false && wasActive) {
       ctx.db.prepare("INSERT INTO deactivated_users(user_id, at_ms, by_user_id) VALUES (?,?,?)").run(target.id, ctx.now(), ctx.user?.id ?? "");
       const ended = endSessions(ctx, target.id);
+      endLink(ctx.db, target.id, "deactivated", ctx.actor);
       append(ctx.db, { type: "user.deactivated", subject: `user:${target.id}`, payload: { userId: target.id, sessionsEnded: ended }, actor: ctx.actor });
     } else if (input.active === true && !wasActive) {
       ctx.db.prepare("DELETE FROM deactivated_users WHERE user_id=?").run(target.id);
@@ -211,32 +215,38 @@ export function registerUsers({ gov: { registry } }: Governor): void {
     return { revoked };
   });
 
-  registry.command<"profile.set", { hash: string }>("profile.set", {
+  registry.command<"profile.set", { hash: string; bot?: string }>("profile.set", {
+    // The address that links a chat is a secret shown once.
+    secretOutput: (input) => input.telegram === "link",
     async prepare(ctx, input) {
       const me = ctx.user;
       if (!me) throw new BrainError("UNAUTHENTICATED", "Sign in first");
-      if (input.newPassword === undefined || input.currentPassword === undefined) return { hash: "" };
+      if (input.telegram === "link" && botId() === undefined) throw new BrainError("CONFLICT", "This Brain has no Telegram bot");
+      const bot = input.telegram === "link" ? { bot: await botName(ctx.gov).catch(() => { throw new BrainError("CONFLICT", "Telegram did not answer: try again in a minute"); }) } : {};
+      if (input.newPassword === undefined || input.currentPassword === undefined) return { hash: "", ...bot };
       const key = `password:${me.id}`;
       assertNotLimited(ctx.gov, key, ctx.now(), 5);
       if (!(await ctx.gov.auth.verifyPassword(me.id, input.currentPassword))) {
         noteRefusal(ctx.gov, key, ctx.now());
         throw new BrainError("FORBIDDEN", "The current password is wrong", [{ path: "currentPassword", message: "wrong" }]);
       }
-      return { hash: await ctx.gov.auth.hashPassword(input.newPassword) };
+      return { hash: await ctx.gov.auth.hashPassword(input.newPassword), ...bot };
     },
-    run(ctx, input, { hash }) {
+    run(ctx, input, { hash, bot }) {
       const me = ctx.user;
       if (!me) throw new BrainError("UNAUTHENTICATED", "Sign in first");
       if (input.name !== undefined) ctx.db.prepare(`UPDATE "user" SET name=?, "updatedAt"=? WHERE id=?`).run(input.name, new Date(ctx.now()).toISOString(), me.id);
       if (hash) {
         ctx.db.prepare(`UPDATE account SET password=?, "updatedAt"=? WHERE "userId"=? AND "providerId"='credential'`).run(hash, new Date(ctx.now()).toISOString(), me.id);
         endSessions(ctx, me.id, me.sessionId);
+        endLink(ctx.db, me.id, "password", ctx.actor);
       }
       // The digest is on unless the person turned it off.
       if (input.digest === true) ctx.db.prepare("DELETE FROM instance WHERE key=?").run(digestOffKey(me.id));
       if (input.digest === false) setInstance(ctx.db, digestOffKey(me.id), "1");
-      append(ctx.db, { type: "user.profile_set", subject: `user:${me.id}`, payload: { userId: me.id, name: input.name !== undefined, password: hash !== "", ...(input.digest !== undefined ? { digest: input.digest } : {}) }, actor: ctx.actor });
-      return {};
+      append(ctx.db, { type: "user.profile_set", subject: `user:${me.id}`, payload: { userId: me.id, name: input.name !== undefined, password: hash !== "", ...(input.digest !== undefined ? { digest: input.digest } : {}), ...(input.telegram !== undefined ? { telegram: input.telegram } : {}) }, actor: ctx.actor });
+      if (input.telegram === "unlink") endLink(ctx.db, me.id, "profile", ctx.actor);
+      return bot === undefined ? {} : { chat: `https://t.me/${bot}?start=${newCode(ctx.gov, me.id)}` };
     },
   });
 

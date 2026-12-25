@@ -10,19 +10,21 @@ import { BY_RULE } from "../trust/approvals";
 import type { TaskRow } from "../tasks/rows";
 import { activeManifest } from "../workspace/store";
 import { sendCard, sendDigest } from "./teams";
+import { botId } from "./telegram";
+import { tellChats } from "./telegram-tell";
 import { sendEvent } from "./webhook";
 
 /**
- * What a workspace's Teams channel and webhook are told (docs/architecture.md section 9): every task that comes to need a person and every goal that is
+ * What a workspace's Teams channel, its webhook and the linked chats are told (docs/architecture.md section 9): every task that comes to need a person and every goal that is
  * done or failed. The audit log is what is to be sent. Each workspace keeps, for each channel, the number of the last event it delivered
- * (`instance` keys `teams_cursor:<workspace>` and `webhook_cursor:<workspace>`), and moves it only once the other side has taken the event: a stop, a crash
+ * (`instance` keys `<channel>_cursor:<workspace>`), and moves it only once the other side has taken the event: a stop, a crash
  * or a receiver that is down loses nothing, and an event is delivered at least once, in order. One delivery is under way for each workspace and channel, so a
  * receiver that is slow or silent holds up its own events alone. A delivery that fails is tried again with growing waits. An event that is a day old, on a
  * channel that has been failing for a day, is recorded as `webhook.failed` and given up, and the next one goes: a receiver that is down never holds an event
  * back for more than about a day.
  */
 type Channel = DeliveryHealth["channel"];
-const CHANNELS: readonly Channel[] = ["teams", "webhook"];
+const CHANNELS: readonly Channel[] = ["teams", "webhook", "telegram"];
 const GIVE_UP_AFTER_MS = 24 * 3600_000;
 /** The most events one page of the reader looks at, and the most Health counts. */
 const PAGE = 1000;
@@ -43,6 +45,8 @@ interface Cursor {
   readonly since: number | null;
   /** Why the last try that failed did, until one gets through. */
   readonly error: string | null;
+  /** Of an event for several people whose try failed: who was told already. */
+  readonly told?: readonly string[];
 }
 const fresh = (seq: number): Cursor => ({ seq, tries: 0, nextAt: 0, since: null, error: null });
 const keyOf = (channel: Channel, workspaceId: string): string => `${channel}_cursor:${workspaceId}`;
@@ -51,10 +55,10 @@ const save = (gov: Gov, key: string, cursor: Cursor): void => setInstance(gov.db
 const drop = (gov: Gov, key: string): void => void gov.db.prepare("DELETE FROM instance WHERE key=?").run(key);
 const headOf = (gov: Gov): number => (gov.db.prepare("SELECT COALESCE(MAX(seq), 0) AS seq FROM events").get() as { seq: number }).seq;
 
-/** Whether a workspace is told anything through a channel: it is active and its `brain.toml` names it. */
+/** Whether a workspace is told anything through a channel: it is active and its `brain.toml` names it; for Telegram this Brain has a bot too. */
 function named(gov: Gov, workspaceId: string, channel: Channel): boolean {
   const row = gov.db.prepare("SELECT status FROM workspaces WHERE id=?").get(workspaceId) as { status: string } | undefined;
-  return row?.status === "active" && Boolean(activeManifest(gov, workspaceId)[channel]);
+  return row?.status === "active" && Boolean(activeManifest(gov, workspaceId)[channel]) && (channel !== "telegram" || botId() !== undefined);
 }
 
 /**
@@ -114,18 +118,22 @@ function ruleMayDecide(gov: Gov, workspaceId: string, row: Row): "hold" | "skip"
  */
 const doneInPart = (gov: Gov, ended: Row): boolean => (gov.db.prepare("SELECT json_type(payload_json, '$.calls') AS calls FROM events WHERE subject = ? AND type = 'task.proved' AND seq > ? ORDER BY seq LIMIT 1").get(ended.subject, ended.seq) as { calls: string | null } | undefined)?.calls != null;
 
-/** Sends one event through a channel; the reason when the other side did not take it. */
-async function send(gov: Gov, workspaceId: string, channel: Channel, row: Row): Promise<string | null> {
+/** Sends one event through a channel; the reason when the other side did not take it. `told`: the people told of it, who are not told again. */
+async function send(gov: Gov, workspaceId: string, channel: Channel, row: Row, told: Set<string>): Promise<string | null> {
   const { slug } = gov.db.prepare("SELECT slug FROM workspaces WHERE id=?").get(workspaceId) as { slug: string };
   if (row.type === "workspace.digest") return sendDigest(gov, workspaceId, JSON.parse(row.payload) as DailyDigest, `${gov.baseUrl}/w/${slug}/inbox`);
   const payload = JSON.parse(row.payload) as { title: string; root: boolean; need?: TaskNeed };
   const taskId = row.subject.slice("task:".length);
   const url = `${gov.baseUrl}/w/${slug}/tasks/${taskId}`;
+  const inPart = row.type === "task.done" && doneInPart(gov, row) ? { inPart: true as const } : {};
+  if (channel === "telegram") {
+    const goal = gov.db.prepare("SELECT r.* FROM tasks t JOIN tasks r ON r.id = t.root_id WHERE t.id=?").get(taskId) as TaskRow | undefined;
+    return goal ? tellChats(gov, goal, { seq: row.seq, type: row.type, taskId, need: payload.need, inPart: "inPart" in inPart, url }, told) : null;
+  }
   const { webhook } = activeManifest(gov, workspaceId);
   // What the goal has achieved by now, as the record counts it: said of a goal's end and of a goal that paused for a person.
   const root = payload.root || payload.need?.kind === "checkpoint" ? gov.db.prepare("SELECT r.* FROM tasks t JOIN tasks r ON r.id = t.root_id WHERE t.id=?").get(taskId) as TaskRow | undefined : undefined;
   const progress = root ? progressOf(gov, root) : undefined;
-  const inPart = row.type === "task.done" && doneInPart(gov, row) ? { inPart: true as const } : {};
   if (channel === "teams" || !webhook) return sendCard(gov, workspaceId, { type: row.type, title: payload.title, ...(payload.need ? { need: payload.need } : {}), ...inPart, ...(progress ? { progress: progressWords(progress) } : {}), url });
   return sendEvent(gov, webhook, { id: row.seq, type: row.type, atMs: row.at, workspaceId, workspaceSlug: slug, taskId, data: { title: payload.title, goal: payload.root, ...(payload.need ? { need: payload.need.kind } : {}), ...inPart, ...(progress ? { progress } : {}), url } });
 }
@@ -151,7 +159,8 @@ async function deliver(gov: Gov, workspaceId: string, channel: Channel): Promise
     if (rule === "skip") { save(gov, key, { ...cursor, seq: row.seq }); continue; }
     // Looked at again at the next round of deliveries (every 3 s), with nothing written: Health sees no channel failing.
     if (rule === "hold") return;
-    const problem = await send(gov, workspaceId, channel, row);
+    const told = new Set(cursor.told);
+    const problem = await send(gov, workspaceId, channel, row, told);
     if (!gov.db.open) return;
     const latest = cursorOf(gov, key);
     // The channel was dropped, or dropped and named again, while the event was under way.
@@ -161,7 +170,7 @@ async function deliver(gov: Gov, workspaceId: string, channel: Channel): Promise
     const since = latest.since ?? now;
     if (now - since < GIVE_UP_AFTER_MS || now - row.at < GIVE_UP_AFTER_MS) {
       const wait = RETRY_DELAYS_MS[Math.min(latest.tries, RETRY_DELAYS_MS.length - 1)] as number;
-      return save(gov, key, { seq: latest.seq, tries: latest.tries + 1, nextAt: now + wait, since, error: problem });
+      return save(gov, key, { seq: latest.seq, tries: latest.tries + 1, nextAt: now + wait, since, error: problem, ...(told.size > 0 ? { told: [...told] } : {}) });
     }
     const failed: JsonValue = { channel, event: row.seq, type: row.type, ...(row.subject.startsWith("task:") ? { taskId: row.subject.slice("task:".length) } : {}), message: problem };
     tx(gov.db, () => {

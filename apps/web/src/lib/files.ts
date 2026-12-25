@@ -36,17 +36,19 @@ export interface Brain {
   git: SnapshotManifest["git"];
   teams: SnapshotManifest["teams"];
   webhook?: SnapshotManifest["webhook"];
+  /** People may talk to it from their linked chat; left out when they may not. */
+  telegram?: SnapshotManifest["telegram"];
   approvals: Approvals;
 }
 
 export function brainOf(snapshot: WorkspaceBrief["snapshot"]): Brain {
-  const { name, description, packs, limits, healing, cleanup, models, projects, github, git, teams, webhook, approvals } = snapshot;
+  const { name, description, packs, limits, healing, cleanup, models, projects, github, git, teams, webhook, telegram, approvals } = snapshot;
   // A snapshot made before `[learning]` existed has none.
   const learning = (snapshot as Partial<SnapshotManifest>).learning ?? { mode: "auto" as const, per_day: LIMIT_DEFAULTS.learning_per_day, auto_accept: false };
   // A snapshot made before `[retention]` existed has none.
   const retention = (snapshot as Partial<SnapshotManifest>).retention ?? { ...RETENTION_DEFAULTS };
   const pins = snapshot.pins ?? {};
-  return { name, description, timezone: snapshot.timezone, visibility: snapshot.visibility, ...(snapshot.platform ? { platform: snapshot.platform } : {}), ...(snapshot.runner_domain ? { runner_domain: snapshot.runner_domain } : {}), ...(snapshot.data ? { data: snapshot.data } : {}), packs: packs.map((pack) => (pins[pack] ? `${pack}@${pins[pack]}` : pack)), limits, healing, learning, cleanup, retention, models, projects, github, git, teams, ...(webhook ? { webhook } : {}), approvals };
+  return { name, description, timezone: snapshot.timezone, visibility: snapshot.visibility, ...(snapshot.platform ? { platform: snapshot.platform } : {}), ...(snapshot.runner_domain ? { runner_domain: snapshot.runner_domain } : {}), ...(snapshot.data ? { data: snapshot.data } : {}), packs: packs.map((pack) => (pins[pack] ? `${pack}@${pins[pack]}` : pack)), limits, healing, learning, cleanup, retention, models, projects, github, git, teams, ...(webhook ? { webhook } : {}), ...(telegram ? { telegram } : {}), approvals };
 }
 
 const differs = <T>(value: T, standard: T): T | undefined => (value === standard ? undefined : value);
@@ -60,6 +62,7 @@ export function brainToml(brain: Brain): string {
     runner_domain: brain.runner_domain,
     data: differs<string>(brain.data ?? "internal", "internal"),
     packs: brain.packs,
+    telegram: brain.telegram,
     // A value that is the default is not written: the file says only what was chosen.
     limits: {
       daily_spend_usd: differs(brain.limits.daily_spend_usd, LIMIT_DEFAULTS.daily_spend_usd), running_tasks: differs(brain.limits.running_tasks, LIMIT_DEFAULTS.running_tasks), confirm_plans: differs(brain.limits.confirm_plans, "person"), paused: differs(brain.limits.paused, false), checkpoint: brain.limits.checkpoint, checkpoint_timeout: differs(brain.limits.checkpoint_timeout, "24h"),

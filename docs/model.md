@@ -52,6 +52,7 @@ visibility = "private"      # or "public": see People
 data = "internal"           # how sensitive what it holds is: "public", "internal" (the default), "confidential"
                             # or "restricted"; see What a model may receive
 packs = ["base", "software-factory"]   # "base@2" uses release 2 of a pack (see The platform workspace)
+# telegram = true         # optional: people may talk to it from a chat; see Talking to Brain from a chat
 
 [limits]
 daily_spend_usd = 20        # 0 (the default) means no cap
@@ -1541,14 +1542,14 @@ its address, `inPart` for a done goal with a call that did not go through or may
 for a goal that ended or paused at a checkpoint, its progress), with `x-brain-signature-256: sha256=<HMAC-SHA256 of the body>` made with
 the secret. The `id` is the event's place in the audit log, so a receiver can tell a repeat.
 **Nothing is lost on the way.** The audit log is what there is to send: for each workspace Brain
-keeps, for the webhook and for Teams each, the last event the other side took, and moves on only
+keeps, for each channel (the webhook, Teams, Telegram), the last event the other side took, and moves on only
 when it takes the next. Events go one at a time, in order, at least once (the same `id` twice is
 the same event). A receiver that does not take one is tried again, after waits growing from 5
 seconds to an hour. An event that is a day old, on a channel that has been failing for a day, is
 given up and recorded in the audit log as `webhook.failed`, and the next one goes: a receiver that
 is down never holds an event back for much more than a day. Stopping or restarting Brain loses nothing, and a change
 of the workspace's files or the setting of a secret tries at once what waits. A channel that is newly named is sent no history. Health
-shows, for each of the two, how many events wait and why the last try failed. A slow receiver
+shows, for each channel, how many events wait and why the last try failed. A slow receiver
 delays only its own workspace. Only an admin writes the webhook, and a healer's fix cannot change
 it.
 
@@ -1563,6 +1564,48 @@ workspace's, not a person's) and sent the way the other cards are. A person turn
 off in their profile, and an admin the Teams card with `[teams] digest = false`. A day in which
 nothing finished, failed, was learned or cost anything gives no digest. Evaluations and replays are
 not work, so they are not counted.
+
+## Talking to Brain from a chat
+
+A person can give Brain work, and hear of it, from Telegram. One Brain has one bot
+(`BRAIN_TELEGRAM_TOKEN`; without it none of this exists), and Brain asks Telegram for new messages, so
+it needs no public address. A workspace takes part only when its `brain.toml` says so:
+
+```toml
+telegram = true   # off when left out; what is said then passes through Telegram's servers
+```
+
+**Whose chat it is.** On their profile a person makes a link that works once, for ten minutes, and
+opens it in Telegram: that private chat is theirs until they unlink it there, send `/stop`, block the bot,
+change their password or are deactivated. Anyone else, and any group, gets one fixed line that says nothing
+about this Brain. The person's role is read again for every message, and what they may do is what
+they may do in the app, in the same words of refusal.
+
+**What they may say.** A chat speaks to one workspace, chosen with `/workspace` among those that take
+part where the person is at least a member.
+
+- Words start a goal, as the composer does. Words that speak of work and read as a question (The
+  composer) are a question to `ask`, and its answer comes to the chat.
+- A document or a photo goes with the words as a document of the goal (Documents on a goal). One that comes with no
+  words, and what was forwarded from someone else, is material and never an instruction: Brain asks what to do with it, and the
+  next words, within an hour, start the goal with it. Messages sent together (an album, a long text Telegram cut, words with
+  what they forward) are read as one.
+- A **reply** to a message about a goal is said to that goal: the answer when an agent of it asked a question,
+  a question about the goal when it ends in a question mark, else a direction (Steering a goal; a goal that has ended
+  takes only questions). An answer to a question that is no longer the one asked is given to nobody.
+- `/stop` ends the link, and `/help` says all this.
+
+A message counts once: a Brain that stops halfway reads it again and never starts its goal twice.
+
+**What they hear.** The end of a goal they started, whether from the chat or the app, with the verdict of its
+review, the opening of its result, the file that was asked for and the link; and each task of it that
+needs a person, with what is asked and the link. A goal a schedule started is told to every linked person who may decide in
+that workspace. An answer of `ask` is told where the question was put. Nothing is told of
+evaluations, or of what heals and learns. These go the way the Teams cards go: in order, tried again, never history.
+
+**What it never does.** A plan, an approval, a check, a checkpoint and a sign-off are decided in the app: the chat gives
+the link only. Of a goal that holds more than `internal` (What a model may receive), only the title and the link
+leave Brain. Secrets are taken out, as everywhere.
 
 ## Trust domains
 
@@ -2237,7 +2280,7 @@ healer never edits project code and never retries by itself. `[healing]` in `bra
 turns this off or caps the heal tasks a workspace starts in a UTC day. `workspace.fix`
 changes only `brain.toml`, `agents/`, `tools/`, `plays/`, `memory/` and `docs/`, and only an
 admin may approve it (or Brain, where What Brain accepts by itself allows it). Of `brain.toml` it never changes what an admin decides in Settings:
-`approvals`, `github`, `git`, `teams`, `webhook`, `platform`, `models`, `projects` (the
+`approvals`, `github`, `git`, `teams`, `webhook`, `telegram`, `platform`, `models`, `projects` (the
 `[[model]]` and `[[project]]` entries), `visibility`, `runner_domain`, `data` and what a goal may use
 (`limits.goal_spend_usd`, `limits.goal_tokens`, `limits.goal_active_time`,
 `limits.goal_elapsed_time`, `limits.max_subtasks`, `limits.max_depth`, and a Play's `[budget]`), how
@@ -2800,7 +2843,8 @@ workspace's files (`workspace.fix`) and archive the workspace: an archived one t
 changes. An admin shares a workspace by adding people by email with a role; an address with no
 account gets one, with the name and first password the admin gives.
 
-A person's profile holds their name, their password and whether they get the daily digest.
+A person's profile holds their name, their password, whether they get the daily digest and, where this Brain
+has a bot, the chat they talk to it from (Talking to Brain from a chat).
 
 A person's workspaces are grouped as **My workspaces** (those they admin), **Shared with
 me** (those they are a viewer or member of) and **Public workspaces**. A workspace is
@@ -2859,8 +2903,8 @@ Brain at `/users`; everyone else is an instance **member**. A person is `active`
 - **Sign-in log.** A person's detail shows their open sessions, their recent sign-ins and
   failed attempts (from the audit log), and their access: every workspace with the role and
   whether it comes directly or through a group.
-- **Profile.** At `/profile` anyone changes their name and password, sees their sessions and
-  signs out the others; language and theme stay a choice of the browser.
+- **Profile.** At `/profile` anyone changes their name and password, sees their sessions,
+  signs out the others and links or unlinks their chat; language and theme stay a choice of the browser.
 
 Every change above is an audit event written in the same transaction as the change; links are
 kept only as keyed digests and shown once.

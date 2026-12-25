@@ -9,6 +9,8 @@ export interface Session {
   readonly workspaces: Accessor<readonly WorkspaceSummary[]>;
   /** What all the person's workspaces are doing: Home, the Inbox, and the counts of the navigation. */
   readonly overview: Loaded<Overview>;
+  /** Whether this Brain has a bot a chat can be linked to. */
+  readonly bot: Accessor<boolean>;
   readonly refetch: () => void;
 }
 const SessionContext = createContext<Session>();

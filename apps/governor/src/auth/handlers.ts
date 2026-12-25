@@ -11,6 +11,8 @@ import { commitNewWorkspace, createWorkspace, starterWorkspace, type NewWorkspac
 import { cursorOf, keyOf, likeOf } from "../page";
 import { redacted } from "./users";
 import { digestOn } from "../integrations/digest";
+import { botId } from "../integrations/telegram";
+import { isLinked } from "../integrations/telegram-link";
 
 const tokenPath = (dataDir: string): string => join(dataDir, "setup.token");
 const setupDone = (db: Db): boolean => getInstance(db, "setup") === "done";
@@ -70,7 +72,7 @@ export function registerAuth({ gov: { registry } }: Governor): void {
 
   registry.query("me", (ctx) => {
     if (!ctx.user) return { user: null, workspaces: [] };
-    return { user: ctx.user, workspaces: visibleWorkspaces(ctx.gov, ctx.user.id), digest: digestOn(ctx.gov, ctx.user.id) };
+    return { user: ctx.user, workspaces: visibleWorkspaces(ctx.gov, ctx.user.id), digest: digestOn(ctx.gov, ctx.user.id), ...(botId() === undefined ? {} : { chat: isLinked(ctx.db, ctx.user.id) ? "linked" as const : "none" as const }) };
   });
 
   registry.command<"member.set", { userId: string; created: boolean }>("member.set", {
