@@ -250,7 +250,7 @@ that process said in this start and ends with 1; what did start goes on until `p
   gives a reason; `pack.released` holds the `contentDigest`, the `evaluation` run and the `override`. `packs.list` gives each
   pack `evaluation` (the run under way, else the latest, and whether it is `current`) and `working.cases`.
   **Import** (`workspace/pack-import.ts`, command `pack.import`) fetches a repository with isomorphic-git over `gov.fetch`,
-  reads one folder at one commit (500 files, 5 MB each, 20 MB), checks it as a workspace holding those files over the latest
+  reads one folder at one commit (500 files, 5 MB each, 20 MB; one with a `SKILL.md` and no `plugin.json` becomes a pack of that skill, `asPack`), checks it as a workspace holding those files over the latest
   releases of what it requires (loader and pack shape; the files it replaces are listed in the answer), commits it to `packs/<name>/` and records
   `pack.imported`. A release's `requires` names the latest release of each, and `pack.release` refuses with CONFLICT
   (problems `requires.<name>`) while a required pack has none; `resolvePacks` takes the workspace's own pin, else

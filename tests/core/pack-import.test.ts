@@ -51,7 +51,7 @@ afterAll(async () => {
 describe("importing a pack", () => {
   it("is only for the admin workspace, and refuses what is not a pack, saying why, without writing anything", async () => {
     await expect(alpha.admin.command("pack.import", { workspaceId: alpha.workspaceId, repo: `${server.origin}/origin.git`, path: "packs/greet" })).rejects.toMatchObject({ code: "FORBIDDEN" });
-    await expect(bring({ path: "packs/none" })).rejects.toMatchObject({ code: "INVALID_INPUT", message: expect.stringContaining("no plugin.json") as string });
+    await expect(bring({ path: "packs/none" })).rejects.toMatchObject({ code: "INVALID_INPUT", message: expect.stringContaining("no plugin.json and no SKILL.md") as string });
     await expect(bring({ ref: "no-such-branch" })).rejects.toMatchObject({ code: "INVALID_INPUT", message: expect.stringContaining("could not be read") as string });
     await expect(bring({ credential: "unset" })).rejects.toMatchObject({ code: "INVALID_INPUT" });
     origin.commit({ "bad/plugin.json": manifest("bad", ["base"]), ...pack("bad", { "agents/worker/agent.toml": 'description = "Mine."\n', "agents/worker/prompt.md": "Work.\n" }) }, "a pack that is none");
@@ -77,6 +77,28 @@ describe("importing a pack", () => {
     expect(JSON.parse(event.payload)).toMatchObject({ name: "greet", repo: `${server.origin}/origin.git`, commit: first, path: "packs/greet" });
     expect((await harness.admin.query("packs.list", {})).packs.find((pack) => pack.name === "greet")).toMatchObject({ shipped: false, version: 0, released: [] });
     await expect(setPacks(alpha.workspaceId, ["base", "greet"])).rejects.toMatchObject({ code: "INVALID_WORKSPACE" });
+  });
+
+  it("takes a folder that is one published skill as a pack of that skill, which an agent of a workspace is then given", async () => {
+    const skill = "---\nname: release-notes\ndescription: Write release notes people read.\nlicense: MIT\n---\n\nList what changed for the reader first.\n";
+    origin.commit({
+      "skills/release-notes/SKILL.md": skill, "skills/release-notes/scripts/list.sh": "#!/bin/sh\ngit log --oneline\n",
+      "skills/nameless/SKILL.md": "---\ndescription: Has no name.\n---\n\nDo it.\n", "skills/endless/SKILL.md": `---\nname: endless\ndescription: ${"long ".repeat(300)}\n---\n\nDo it.\n`,
+    }, "skills, as they are published");
+    for (const path of ["skills/nameless", "skills/endless"]) await expect(bring({ path })).rejects.toMatchObject({ code: "INVALID_INPUT", problems: [expect.objectContaining({ path: "SKILL.md" })] });
+    expect(await bring({ path: "skills/release-notes" })).toMatchObject({ name: "release-notes", requires: [], tools: [], agents: [], plays: [], commands: [], skills: ["release-notes"] });
+    const { files } = await harness.admin.query("pack.files", { workspaceId: platformId, name: "release-notes", version: "working" });
+    expect(files.find((file) => file.path === "skills/release-notes/SKILL.md")?.content).toBe(skill);
+    expect(files.map((file) => file.path)).toContain("skills/release-notes/scripts/list.sh");
+
+    await harness.admin.command("pack.release", { workspaceId: platformId, name: "release-notes" });
+    const { workspaceId } = await makeWorkspace(harness, "Notes", { packs: ["base", "release-notes@1"] });
+    await harness.admin.command("file.write", { workspaceId, files: [
+      { path: "agents/writer/agent.toml", content: 'description = "Writes."\nnative = "read"\nskills = ["release-notes"]\n[limits]\nspend_usd = 0.5\n' }, { path: "agents/writer/prompt.md", content: "# Writer\nWrite.\n" },
+    ] });
+    const { snapshot } = await harness.admin.query("workspace.get", { workspaceId });
+    expect(snapshot.skills?.["release-notes"]).toMatchObject({ description: "Write release notes people read." });
+    expect(snapshot.agents["writer"]?.skills).toEqual(["release-notes"]);
   });
 
   it("is used by its release, which names the releases it requires", async () => {
