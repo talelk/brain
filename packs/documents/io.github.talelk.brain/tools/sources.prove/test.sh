@@ -36,7 +36,7 @@ assert code == 0 and res == {"clean": True, "sources": 1, "cited": 1, "problems"
 code, res = run([good, {**good, "id": 2, "quote": "La banque a fermé son assistant hier soir"}, {**good, "id": 3, "url": "https://b.example/"},
                  {**good, "id": 4, "url": "https://news.google.com/rss/articles/x"}, {**good, "id": 5, "quote": "court"}], "Seen [1, 2] and [3][4] and [9].")
 assert code == 0 and res["clean"] is False and res["cited"] == 4, res
-for words in ["source 2: its page does not say", "source 3: the page does not open", "source 4: the url is a search feed's", "source 5: quote is", "cites [9]", "source 5 is cited nowhere"]:
+for words in ["source 2: its page does not say", "source 3: the page does not open", "source 4: the url is a search engine's", "source 5: quote is", "cites [9]", "source 5 is cited nowhere"]:
     assert any(words in p for p in res["problems"]), (words, res)
 
 for sources, payload in [([], None), ({}, None), ([good], {"report": "/etc/passwd"})]:
