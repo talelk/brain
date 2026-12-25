@@ -70,12 +70,13 @@ test("the goal is a thread of roles with its composer at the foot: asked in the 
   library.length = 0;
   await page.goto(`${stack.url}/w/starter/tasks/${goal}`);
   await expect(page.getByTestId("goal-status")).toBeVisible();
-  // One ordered thread: the person's goal, Brain's reading and plan, its work, its result.
+  // What came of it stands first; under it one ordered thread: the person's goal, Brain's reading and plan, its work.
+  await expect(page.getByTestId("goal-result")).toBeVisible();
   const thread = page.getByTestId("goal-thread");
   await expect(thread).toBeVisible();
   const roles = await thread.locator("> li").evaluateAll((items) => items.map((item) => item.getAttribute("data-role")));
   expect(roles[0]).toBe("you");
-  expect(roles).toEqual(expect.arrayContaining(["brain", "tool", "result"]));
+  expect(roles).toEqual(expect.arrayContaining(["brain", "tool"]));
   await expect(page.getByTestId("goal-asked")).toContainText("Weekly report");
   // The proof, the cost and the limits are a side panel, not the column.
   await expect(page.getByTestId("goal-rail").getByTestId("proof")).toBeVisible();
