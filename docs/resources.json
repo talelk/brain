@@ -9,7 +9,7 @@
     "locales": { "en": 43.2, "fr": 49, "ar": 52.8 },
     "lazy": { "interaction": 73 }
   },
-  "statements": { "settle": 25, "claim": 57, "claim refused": 15, "task.get": 64, "task.get queued": 80 },
+  "statements": { "settle": 25, "claim": 58, "claim refused": 15, "task.get": 64, "task.get queued": 80 },
   "installation": {
     "governorRssMb": 150,
     "controlPlaneRssMb": 350,
