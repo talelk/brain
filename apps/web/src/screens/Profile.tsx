@@ -1,5 +1,5 @@
 import { createEffect, createSignal, on, onCleanup, Show, type JSX } from "solid-js";
-import { Avatar, Button, Switch, TextInput } from "@talelk/newui-atoms";
+import { Avatar, Button, Switch, Textarea, TextInput } from "@talelk/newui-atoms";
 import { TabButtons } from "@talelk/newui-molecules";
 import { Section } from "@talelk/newui-organisms";
 import { command, useAction, useQuery } from "../data/api";
@@ -20,7 +20,6 @@ export default function ProfileScreen(): JSX.Element {
   const [current, setCurrent] = createSignal("");
   const [next, setNext] = createSignal("");
   createEffect(on(() => session.user().name, (value) => setName(value)));
-  const saveName = useAction(async () => { await command("profile.set", { name: name() }); session.refetch(); done(t("profile.saved")); });
   const savePassword = useAction(async () => {
     await command("profile.set", { currentPassword: current(), newPassword: next() });
     setCurrent(""); setNext("");
@@ -28,6 +27,13 @@ export default function ProfileScreen(): JSX.Element {
   });
   /** Whether the daily digest heads the Inbox: one's own, kept on the server. */
   const me = useQuery("me", () => ({}));
+  /** What the agents of one's goals are told of oneself: as it is kept until it is written over here. */
+  const [about, setAbout] = createSignal<string>();
+  const saveYou = useAction(async () => {
+    await command("profile.set", { name: name(), ...(about() === undefined ? {} : { about: about() ?? "" }) });
+    session.refetch(); me.refetch(); done(t("profile.saved"));
+  });
+  const changed = (): boolean => name().trim() !== session.user().name || (about() ?? me.data()?.about ?? "").trim() !== (me.data()?.about ?? "");
   const setDigest = useAction(async (on: boolean) => { await command("profile.set", { digest: on }); me.refetch(); done(t(on ? "profile.digest.on" : "profile.digest.off")); });
   /** The chat the person talks to Brain from: the address that links one works once, and the page looks whether it was used while it is shown. */
   const [link, setLink] = createSignal<string>();
@@ -50,12 +56,13 @@ export default function ProfileScreen(): JSX.Element {
               <Avatar size="xl" theme="gray" label={session.user().name} />
               <div class="min-w-0"><p class="truncate t-head text-ink">{session.user().name}</p><p class="truncate t-text text-ink-2">{session.user().email}</p><div class="mt-1.5"><InstanceRole admin={session.user().instanceAdmin} /></div></div>
             </div>
-            <form class="flex flex-col gap-3 sm:flex-row sm:items-end" onSubmit={(event) => { event.preventDefault(); void saveName.run(); }}>
-              <div class="min-w-0 flex-1"><TextInput size="md" label={t("profile.name")} value={name()} onInput={(event) => setName(event.currentTarget.value)} required maxlength={100} autocomplete="name" /></div>
-              <Button type="submit" variant="outline" size="md" loading={saveName.busy()} disabled={name().trim() === "" || name().trim() === session.user().name}>{t("action.save")}</Button>
+            <form class="flex flex-col gap-4" onSubmit={(event) => { event.preventDefault(); void saveYou.run(); }}>
+              <TextInput size="md" label={t("profile.name")} value={name()} onInput={(event) => setName(event.currentTarget.value)} required maxlength={100} autocomplete="name" />
+              <Textarea size="md" class="min-h-20" label={t("profile.about")} description={t("profile.about.help")} value={about() ?? me.data()?.about ?? ""} onInput={(event) => setAbout(event.currentTarget.value)} disabled={me.data() === undefined} maxlength={2000} dir="auto" />
+              <div><Button type="submit" variant="outline" size="md" loading={saveYou.busy()} disabled={name().trim() === "" || !changed()}>{t("action.save")}</Button></div>
             </form>
-            <Failure error={saveName.error()} />
-            <div class="grid gap-4 border-t border-rule pt-5 sm:grid-cols-2 lg:grid-cols-3">
+            <Failure error={saveYou.error()} />
+            <div class="flex flex-wrap gap-x-8 gap-y-4 border-t border-rule pt-5">
               <div class="flex flex-col gap-1.5"><span class="t-text font-medium text-ink-2" id="profile-language">{t("nav.language")}</span><TabButtons aria-labelledby="profile-language" label={t("nav.language")} value={locale()} onValueChange={(value) => setLocale(value as Locale)} options={LOCALES.map((entry) => ({ value: entry.id, label: entry.label }))} /></div>
               <div class="flex flex-col gap-1.5"><span class="t-text font-medium text-ink-2" id="profile-theme">{t("nav.theme")}</span><TabButtons aria-labelledby="profile-theme" label={t("nav.theme")} value={theme()} onValueChange={(value) => setTheme(value as "light" | "dark" | "system")} options={[{ value: "light", label: t("theme.light") }, { value: "dark", label: t("theme.dark") }, { value: "system", label: t("theme.system") }]} /></div>
               <div class="flex flex-col gap-1.5"><span class="t-text font-medium text-ink-2" id="profile-density">{t("nav.density")}</span><TabButtons aria-labelledby="profile-density" label={t("nav.density")} value={density()} onValueChange={(value) => setDensity(value as Density)} options={[{ value: "comfortable", label: t("density.comfortable") }, { value: "compact", label: t("density.compact") }]} /></div>

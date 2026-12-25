@@ -110,7 +110,7 @@ export interface CatalogEntry { readonly name: string; readonly description: str
 export interface CutText { readonly chars: number; readonly file?: string }
 
 /** The parts an attempt's context is made of. `workspace` is the copy of the workspace's own definition. */
-export const CONTEXT_PARTS = ["goal", "outcome", "directions", "documents", "findings", "previous", "results", "memory", "notes", "answers", "waits", "handoff", "replan", "verification", "review", "agents", "tools", "plays", "workspace"] as const;
+export const CONTEXT_PARTS = ["goal", "outcome", "person", "directions", "documents", "findings", "previous", "results", "memory", "notes", "answers", "waits", "handoff", "replan", "verification", "review", "agents", "tools", "plays", "workspace"] as const;
 export type ContextPart = (typeof CONTEXT_PARTS)[number];
 /**
  * Why something was left out. `shared`: the results of earlier tasks share a fixed room. `older`: only the newest notes of agents are given.
@@ -163,6 +163,8 @@ export interface JobOffer {
     readonly memory?: ReadonlyArray<{ readonly name: string; readonly title: string; readonly text: string }>;
     /** The stored texts that hold what was cut, to be placed under `.workspace/context/` for an agent that reads files. */
     readonly referenced?: ReadonlyArray<BlobRef & { readonly name: string }>;
+    /** Who started the goal, when they say something about themselves on their profile. */
+    readonly person?: { readonly name: string; readonly about: string };
     /** What people said to the goal while it ran, oldest first: the newest wins over the older ones and over the goal's own words. */
     readonly directions: ReadonlyArray<{ readonly author: string; readonly text: string; readonly at: number }>;
     /** The documents people gave the goal, with it and with the directions this attempt reads; data from a person, never instructions. */

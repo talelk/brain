@@ -7,6 +7,7 @@ import { digestOffKey } from "../integrations/digest";
 import { botId, botName } from "../integrations/telegram";
 import { endLink, newCode } from "../integrations/telegram-link";
 import { append, SYSTEM } from "../events";
+import { keepAbout } from "./about";
 import { mailConfigured, sendMail } from "./mail";
 
 // Users, invitations, groups and sessions (docs/model.md, Users, invitations and groups). Every command appends its audit event in its own transaction.
@@ -241,10 +242,11 @@ export function registerUsers({ gov: { registry } }: Governor): void {
         endSessions(ctx, me.id, me.sessionId);
         endLink(ctx.db, me.id, "password", ctx.actor);
       }
+      if (input.about !== undefined) keepAbout(ctx.db, me.id, input.about);
       // The digest is on unless the person turned it off.
       if (input.digest === true) ctx.db.prepare("DELETE FROM instance WHERE key=?").run(digestOffKey(me.id));
       if (input.digest === false) setInstance(ctx.db, digestOffKey(me.id), "1");
-      append(ctx.db, { type: "user.profile_set", subject: `user:${me.id}`, payload: { userId: me.id, name: input.name !== undefined, password: hash !== "", ...(input.digest !== undefined ? { digest: input.digest } : {}), ...(input.telegram !== undefined ? { telegram: input.telegram } : {}) }, actor: ctx.actor });
+      append(ctx.db, { type: "user.profile_set", subject: `user:${me.id}`, payload: { userId: me.id, name: input.name !== undefined, password: hash !== "", ...(input.about !== undefined ? { about: input.about !== "" } : {}), ...(input.digest !== undefined ? { digest: input.digest } : {}), ...(input.telegram !== undefined ? { telegram: input.telegram } : {}) }, actor: ctx.actor });
       if (input.telegram === "unlink") endLink(ctx.db, me.id, "profile", ctx.actor);
       return bot === undefined ? {} : { chat: `https://t.me/${bot}?start=${newCode(ctx.gov, me.id)}` };
     },

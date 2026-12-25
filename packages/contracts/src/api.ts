@@ -1386,8 +1386,8 @@ export const commands = table({
   "user.resetLink": ["instance-admin", z.strictObject({ userId: id })],
   /** Ends sessions: the caller's own (`userId` left out), or any person's for an instance admin. `sessionId` names one; `keepCurrent` spares the session making the request. */
   "session.revoke": ["public", z.strictObject({ userId: id.optional(), sessionId: id.optional(), keepCurrent: z.boolean().default(false) })],
-  /** The caller's own name, password, digest and chat. Changing the password ends the other sessions and the chat; `telegram: "link"` answers the address that links one, once. */
-  "profile.set": ["public", z.strictObject({ name: personName.optional(), currentPassword: password.optional(), newPassword: password.optional(), digest: z.boolean().optional(), telegram: z.enum(["link", "unlink"]).optional() }).refine((input) => input.name !== undefined || input.newPassword !== undefined || input.digest !== undefined || input.telegram !== undefined, "give a name, a new password, the digest or telegram").refine((input) => (input.newPassword === undefined) === (input.currentPassword === undefined), "give the current and the new password together")],
+  /** The caller's own name, what they say about themselves (empty for nothing), password, digest and chat. Changing the password ends the other sessions and the chat; `telegram: "link"` answers the address that links one, once. */
+  "profile.set": ["public", z.strictObject({ name: personName.optional(), currentPassword: password.optional(), newPassword: password.optional(), about: z.string().trim().max(2000).optional(), digest: z.boolean().optional(), telegram: z.enum(["link", "unlink"]).optional() }).refine((input) => input.name !== undefined || input.about !== undefined || input.newPassword !== undefined || input.digest !== undefined || input.telegram !== undefined, "give a name, about, a new password, the digest or telegram").refine((input) => (input.newPassword === undefined) === (input.currentPassword === undefined), "give the current and the new password together")],
   /** Makes or changes a group: the whole set of its people and of its roles on workspaces. */
   "group.set": ["instance-admin", z.strictObject({ groupId: id.optional(), name: z.string().trim().min(1).max(60), memberIds: z.array(id).max(1000).default([]), grants: z.array(z.strictObject({ workspaceId, role })).max(200).default([]) })],
   "group.delete": ["instance-admin", z.strictObject({ groupId: id })],
@@ -1518,7 +1518,7 @@ export interface CommandOutputs {
 }
 export interface QueryOutputs {
   "setup.status": { readonly setupRequired: boolean };
-  me: { readonly user: User | null; readonly workspaces: readonly WorkspaceSummary[]; /** Whether the person gets the daily digest. */ readonly digest?: boolean; /** The workspace they last started a goal in. */ readonly startedIn?: string; /** Whether a chat of the person is linked; left out where this Brain has no bot. */ readonly chat?: "linked" | "none" };
+  me: { readonly user: User | null; readonly workspaces: readonly WorkspaceSummary[]; /** Whether the person gets the daily digest. */ readonly digest?: boolean; /** The workspace they last started a goal in. */ readonly startedIn?: string; /** What they say about themselves, when they do. */ readonly about?: string; /** Whether a chat of the person is linked; left out where this Brain has no bot. */ readonly chat?: "linked" | "none" };
   "packs.list": { readonly packs: readonly PackInfo[] };
   "pack.files": { readonly files: ReadonlyArray<{ readonly path: string; readonly content: string }> };
   "workspace.get": Workspace;

@@ -68,6 +68,31 @@ describe("the context of an attempt", () => {
     expect(JSON.stringify(writing.context).length).toBeLessThan(60_000);
   });
 
+  it("holds what the person who started the goal says about themselves, for that person's goals only and until they take it back", async () => {
+    driver.script({ blind: () => "Done." });
+    /** What the agent of a new goal of this person is told of who asked. */
+    const told = async (person: Client): Promise<JobOffer["context"]["person"]> => {
+      await person.command("task.create", { workspaceId, play: "one" });
+      const [work, check] = await driver.drain();
+      expect([work?.kind, check?.kind]).toEqual(["work", "check"]);
+      expect(check?.context.person).toEqual(work?.context.person);
+      return work?.context.person;
+    };
+    const about = "I sell to banks. Write to me in French, one page at most.";
+    await member.command("profile.set", { about: `  ${about}\n` });
+    expect((await member.query("me", {})).about).toBe(about);
+    const { user } = await member.query("me", {});
+    expect(await told(member)).toEqual({ name: user?.name, about });
+    expect(await told(harness.admin)).toBeUndefined();
+    // The chain says that it changed, never what it says.
+    const said = harness.governor.gov.db.prepare("SELECT payload_json AS payload FROM events WHERE type='user.profile_set' ORDER BY seq DESC LIMIT 1").get() as { payload: string };
+    expect(JSON.parse(said.payload)).toMatchObject({ about: true });
+    expect(said.payload).not.toContain("French");
+    await member.command("profile.set", { about: "" });
+    expect(await member.query("me", {})).not.toHaveProperty("about");
+    expect(await told(member)).toBeUndefined();
+  });
+
   it("is on record for the page of the task, and the copies are no files of it and go when the task ends", async () => {
     const id = step(await getTask(member, workspaceId, goal), "write").id;
     const of = async (view: "summary" | "full"): Promise<Task> => member.query("task.get", { workspaceId, taskId: id, view });
