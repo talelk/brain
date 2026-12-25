@@ -1556,7 +1556,7 @@ it.
 
 Once a day each person is told, in one summary, what came of the day before (a UTC day) in the
 workspaces where they may decide: the goals that finished, those that failed, what Brain learned by
-itself (What Brain accepts by itself), what it cost, and how many decisions wait for them now. It is
+itself (What Brain accepts by itself), what it cost where any of it is priced, and how many decisions wait for them now. It is
 not a new channel: it heads the person's Inbox while it has anything to say, and a workspace with a
 Teams channel is sent it as one card a day, said of that workspace (a Teams channel is the
 workspace's, not a person's) and sent the way the other cards are. A person turns their own digest
@@ -1804,8 +1804,9 @@ showing what it last read and sends nothing; a goal being typed is kept.
 
 ### The page of a goal
 
-A goal is titled with its own words: the first line of what was asked, or, of a goal started from a Play, of the first text it was given (the Play's
-own title when it was given none), cut at a word after 80 characters; the Play is said beside it. A path in those words is read as the
+A goal is titled with its own words: the first line of what was asked, or, of a goal started from a Play, of the first text it was given
+(after the Play's own title where those words are fewer than four, and that title alone where it was given none), cut at a word after 80
+characters; the Play is said beside it. A path in those words is read as the
 name of its file.
 
 A goal's page leads with how it stands, not with its drawing. At its head: the title, one sentence
@@ -1837,12 +1838,13 @@ place on every view; the plan and the timeline widen below the tabs only. It has
   Brain made by code (a file is there, a command ran) is not a review and is never said as one;
 - what the agent says of it, its opening first and the whole when asked for, or why it failed and what looks into that; and the pull requests.
 
+A goal that waits for the person's own decision opens on that decision in the same place, before the thread; one that waits for someone else says so in the thread.
 A decision about a result shows the same three (the file, the verdict, the words), so a result reads the same while it is judged and after. Paths of the
 agent's own room (`/out/…`, `/work/.workspace/…`) are shown as the names of the files.
 
 The views:
 
-- the **conversation** (a goal of an evaluation and a question put in a conversation have no questions put to them: theirs is the **summary**), one thread of turns in the order they happened, each with its role (you, Brain, Brain at work, Brain needs you, documents): **you**, the goal's words and documents as a bubble; **What Brain understood**: the
+- the **conversation** (a goal of an evaluation and a question put in a conversation have no questions put to them: theirs is the **summary**), one thread of turns in the order they happened (under **How it was done** once the goal has ended), each with its role (you, Brain, Brain at work, documents): **you**, the goal's words and documents as a bubble; **What Brain understood**: the
   planner's summary and the agents it changed to fit their tasks, and **what done means** with what
   its checks found of each criterion and the files it must leave, changeable while the goal has not
   ended (a plan waiting to be confirmed shows it with the plan); **Progress**: where it stands (see
@@ -1850,10 +1852,10 @@ The views:
   the steps in the order they run, each **Checked** (by whom), **Done**, **Skipped**, **Working**
   (who, at what, since when), **Next**, **Waiting** (for which step, or for what outside and until when, with **Wake now**), **Paused**, **Needs you** or
   **Failed** (why, with Retry); **As it works**, the agents' words and calls as panels that open and close with Enter and Space;
-  **what was said on the way**: directions and shared notes, newest first; **Needs you**,
-  every decision that waits anywhere in the goal, the longest waiting first, taken there as a card of the thread, once (a person
+  **what was said on the way**: directions and shared notes, newest first, a long one cut after its opening; every decision that waits anywhere in the goal,
+  the longest waiting first, taken there, once (a person
   who cannot take one reads that it waits for someone else); and then **the questions put to the goal** and Brain's answers (see The conversation of a goal),
-  with the composer at the foot of the thread, saying "Context: this goal". **Details** (the version of the files, the tokens used, every attempt and the way to the plan's
+  with the composer at the foot of the thread, one line until it holds words, saying "Context: this goal". **Details** (the version of the files, the tokens used, every attempt and the way to the plan's
   graph) close the thread. Beside the thread, where the page is wide enough, a quieter side panel: cost, time at work and since the start,
   the **proof** once the goal has ended (a summary, the whole of it when asked for), the goal's limits, and, while work runs, the files and pull requests it has left so far and "Progress saved 2 minutes ago" (cost and time on every view, the rest beside the thread and the evidence). On a
   narrower page cost and time stand under the head and the rest after the

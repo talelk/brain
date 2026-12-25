@@ -149,7 +149,7 @@ function Ongoing(props: { overview: Loaded<Overview>; slug: string | undefined; 
 function Everywhere(): JSX.Element {
   const session = useSession();
   const [last, setLast] = createSignal(recall());
-  const chosen = createMemo(() => homeWorkspace(session.workspaces(), last()));
+  const chosen = createMemo(() => homeWorkspace(session.workspaces(), last(), session.startedIn()));
   const [, setSearch] = useSearchParams<{ play?: string }>();
   const admin = (): boolean => session.user().instanceAdmin;
   const [drawn, setDrawn] = createSignal(false);

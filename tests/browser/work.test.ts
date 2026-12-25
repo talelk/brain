@@ -50,9 +50,9 @@ test("a typed goal gets a plan that the person changes, confirms and sees finish
   await expect(page.getByRole("dialog", { name: "Polish" }).getByText("Agent: editor")).toBeVisible();
   await page.keyboard.press("Escape");
 
-  // The goal has ended: its proof stands first on the page, can be read whole and downloaded, and is kept for as long as a person asks.
+  // The goal has ended: its proof stands beside what came of it, can be read whole and downloaded, and is kept for as long as a person asks.
   const proof = page.getByTestId("proof");
-  await expect(proof.getByRole("heading", { name: "Why you can trust it" })).toBeVisible();
+  await expect(proof.getByRole("heading", { name: "What was checked" })).toBeVisible();
   await expect(proof).toContainText("A signature shows which runner sent a result, not that the conclusion is right.");
   // The whole proof opens under the card and closes again, the keyboard following it.
   await proof.getByRole("button", { name: "Read the whole proof" }).click();
@@ -116,7 +116,8 @@ test("a person reads what done means with the plan, changes it, and sees what th
   await expect(page.getByTestId("goal-status")).toContainText("Done and checked.");
   await expect(page.getByTestId("criterion").getByText("Met", { exact: true })).toHaveCount(3);
   await expect(page.getByTestId("deliverable").getByRole("link", { name: "diagnosis.md" })).toBeVisible();
-  await expect(page.getByTestId("goal-deliverables").getByRole("link", { name: "diagnosis.md" })).toBeVisible();
+  // What was asked for leads the page, with its download.
+  await expect(page.getByTestId("asked-file").getByRole("link", { name: "Download diagnosis.md" })).toBeVisible();
   // What was measured before the work stands in the proof.
   await expect(page.getByTestId("proof-baseline")).toContainText("The stock screen takes 4 s before any change.");
   await expect(page.getByTestId("proof-baseline")).not.toContainText("**");
@@ -124,7 +125,7 @@ test("a person reads what done means with the plan, changes it, and sees what th
   // The head, the tabs and what it cost stand in one place on every view; the plan and the timeline widen below the tabs only.
   await expect(page.getByRole("button", { name: "Evidence" })).toHaveCount(0);
   const frame = async (): Promise<number[]> => {
-    const boxes = await Promise.all([page.getByRole("heading", { level: 1 }), page.getByRole("tablist"), page.getByTestId("goal-rail").getByText("Cost", { exact: true })].map((part) => part.boundingBox()));
+    const boxes = await Promise.all([page.getByRole("heading", { level: 1 }), page.getByRole("tablist"), page.getByTestId("goal-rail").getByText("Time at work", { exact: true })].map((part) => part.boundingBox()));
     return boxes.flatMap((box) => [Math.round(box?.x ?? -1), Math.round(box?.y ?? -1)]);
   };
   for (const size of [{ width: 1456, height: 900 }, { width: 1180, height: 760 }, { width: 390, height: 844 }]) {

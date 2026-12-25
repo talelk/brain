@@ -22,18 +22,15 @@ test("Home, Work and the Inbox span several workspaces: five destinations, globa
   }
   await signIn(page, stack);
 
-  // Five destinations, and Home asks what to accomplish, says what waits and shows each goal as a card with its one button.
+  // Five destinations, and Home asks what to accomplish, and says what waits.
   await expect(navigation(page).getByRole("link")).toHaveCount(5);
   for (const destination of ["Home", "Work", "Inbox", "Knowledge", "Settings"]) await expect(navigation(page).getByRole("link", { name: new RegExp(`^${destination}`, "u") })).toBeVisible();
   await expect(navigation(page).getByRole("link", { name: /^Inbox/u })).toContainText("Needs you: 2");
   await expect(page.getByTestId("needs-banner")).toContainText("2 decisions are waiting");
-  const cards = page.getByTestId("goal-card");
-  await expect(cards).toHaveCount(2);
-  const billing = cards.filter({ hasText: "Billing" });
-  await expect(billing).toContainText("Needs you");
-  await expect(billing).toContainText("0 of 1 step checked");
-  await expect(billing).toContainText("Approve a call: deploy.restart");
-  await expect(billing.getByRole("link", { name: "Review the call" })).toBeVisible();
+  // What waits for this person is said once, by that line and the two most urgent under it: it is no card of the ongoing work.
+  await expect(page.getByTestId("needs-banner").getByRole("listitem")).toHaveCount(2);
+  await expect(page.getByTestId("needs-banner")).toContainText("Approve a call");
+  await expect(page.getByTestId("goal-card")).toHaveCount(0);
   // The switcher counts what waits in each workspace.
   const menu = await switcher(page);
   for (const name of ["Shop", "Billing"]) await expect(menu.getByRole("menuitem", { name: new RegExp(`^${name}`, "u") })).toContainText("Needs you: 1");
@@ -185,8 +182,8 @@ test.describe("on a Brain that keeps repositories", () => {
     await expect(card).toContainText("1 of 1 step checked");
     await expect(card).toContainText("Checked");
     await expect(card).toContainText("Read it.");
-    // Work on a model with no price says so, never that it cost nothing.
-    await expect(card).toContainText("not priced");
+    // Work on a model with no price says what it used, never that it cost nothing.
+    await expect(card).toContainText(/\d tokens/u);
     await expect(card.getByRole("button")).toHaveCount(0);
     await expect(page.getByTestId("sample-goal")).toHaveCount(0);
     await expect(suggested.getByRole("listitem").first()).toContainText("Echo review");

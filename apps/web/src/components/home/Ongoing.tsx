@@ -1,10 +1,8 @@
 import { Show, type JSX } from "solid-js";
 import { A } from "@solidjs/router";
-import { Button } from "@talelk/newui-atoms";
-import type { OverviewGoal, OverviewNeed, WorkspaceSummary, TaskNeed } from "@brain/contracts";
+import type { OverviewGoal, OverviewNeed, WorkspaceSummary } from "@brain/contracts";
 import { t, tn } from "../../i18n";
 import { costOf, dateTime, isolate, quoted, titleOf } from "../../lib/format";
-import { roleAtLeast } from "../../lib/model";
 import { allVerified } from "../../lib/progress";
 import { waitText } from "../../lib/queue";
 import { needText } from "../bits";
@@ -18,22 +16,13 @@ const open = (goal: OverviewGoal): boolean => goal.state === "waiting" || goal.s
 /** Whether the call a goal waits on is a change of the workspace's files, proposed by Brain's own agents. */
 const changesFiles = (goal: OverviewGoal, needs: readonly OverviewNeed[]): boolean => goal.doing?.kind === "needs" && needs.find((one) => one.id === (goal.doing as { taskId: string }).taskId)?.tool === "workspace.fix";
 
-/** Whether what waits is only an answer to read: a set-up that changed nothing. */
-const readsOnly = (need: TaskNeed): boolean => need.kind === "check" && need.cause === "unchanged";
-
 /** One line: what the goal needs from a person, what it is doing now, or what came of it. */
 function line(goal: OverviewGoal, needs: readonly OverviewNeed[]): string {
   const doing = goal.doing;
   if (doing?.kind === "needs") {
     const need = doing.need;
-    // Brain's own words about a checkpoint are said in the page's language, once; an agent's question stays as asked.
-    // One who cannot take the decision is told what waits, not what to do.
-    if (need.kind === "checkpoint") return doing.mine ? t(`need.checkpoint.${need.reason}.short`) : needText(need);
-    if (doing.mine && readsOnly(need)) return t("inbox.line.unchanged");
-    // Where the card's button already names the decision, the line says what taking it means.
-    if (doing.mine && need.kind === "confirm-plan" && need.replan) return t("inbox.line.replan");
-    if (doing.mine && (need.kind === "confirm-plan" || need.kind === "check" || need.kind === "sign-off" || need.kind === "failed-subtask")) return t(`inbox.line.${need.kind}`);
-    if (doing.mine && need.kind === "judge") return tn("inbox.candidates", need.attemptIds.length);
+    // It waits for someone else: the person is told what waits, not what to do.
+    if (need.kind === "checkpoint") return needText(need);
     // A change of the workspace's own files is said as what it is, not as the tool that makes it.
     if (changesFiles(goal, needs)) return t("home.goal.change");
     const asked = need.kind === "answer" ? need.question : need.kind === "approval" ? needs.find((one) => one.id === doing.taskId)?.tool : need.kind === "reconcile" ? need.tool : undefined;
@@ -56,18 +45,15 @@ function line(goal: OverviewGoal, needs: readonly OverviewNeed[]): string {
   return open(goal) ? t("home.goal.waiting") : goal.state === "stopped" ? t("home.goal.stopped") : "";
 }
 
-/** One goal as a card: its state, its title, its chain with how much of it is checked, what it cost, one line, and one button when it needs the person. */
+/** One goal as a card: its state, its title, its chain with how much of it is checked, what it cost and one line. */
 function Card(props: { goal: OverviewGoal; workspace: WorkspaceSummary | undefined; where: boolean; needs: readonly OverviewNeed[] }): JSX.Element {
   const goal = (): OverviewGoal => props.goal;
   const href = (): string => `/w/${props.workspace?.slug ?? ""}/tasks/${goal().taskId}`;
-  const asked = () => { const doing = goal().doing; return doing?.kind === "needs" ? doing : undefined; };
-  /** Whether the person can take the decision the card names: a viewer none, a member not every one. */
-  const acts = (): boolean => asked()?.mine === true;
-  /** What waits is for someone else. */
-  const others = (): boolean => asked()?.mine === false || (props.workspace !== undefined && !roleAtLeast(props.workspace.role, "member"));
+  /** What waits is for someone else: a goal that waits for the person is no card. */
+  const others = (): boolean => goal().doing?.kind === "needs";
   const checked = (): string => tn("home.checked", goal().steps.total, { verified: goal().steps.verified });
   return (
-    <li class={`relative flex flex-col gap-2 rounded-card border bg-sheet p-4 transition-colors hover:border-accent ${goal().state === "needs_you" && !others() ? "border-(--needs-line)" : "border-rule"}`} data-testid="goal-card">
+    <li class="relative flex flex-col gap-2 rounded-card border border-rule bg-sheet p-4 transition-colors hover:border-accent" data-testid="goal-card">
       <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
         <StateWord state={goal().state} paused={goal().paused} others={others()} verified={allVerified(goal())} unmade={goal().unmade} />
         <span class="t-meta tabular text-ink-3"><Show when={props.where && props.workspace}><bdi>{props.workspace?.name}</bdi> · </Show><span class="text-ink-2">{costOf(goal())}</span></span>
@@ -79,9 +65,6 @@ function Card(props: { goal: OverviewGoal; workspace: WorkspaceSummary | undefin
         <p class="flex flex-wrap items-center gap-x-3 gap-y-1"><ChainProgress links={goal().links} others={others()} class="max-w-full" /><span class="t-meta tabular text-ink-3">{checked()}</span></p>
       </Show>
       <Show when={line(goal(), props.needs)}>{(text) => <p class={`line-clamp-2 t-text ${goal().state === "needs_you" ? "text-ink" : "text-ink-2"}`} dir="auto">{text()}</p>}</Show>
-      <Show when={acts() && asked()}>
-        {(need) => <div class="relative z-10 mt-1"><Button variant="solid" theme="blue" size="md" route={`${href()}?link=${need().taskId}`}>{t(changesFiles(goal(), props.needs) ? "home.act.change" : readsOnly(need().need) ? "home.act.unchanged" : `home.act.${need().need.kind}`)}</Button></div>}
-      </Show>
     </li>
   );
 }

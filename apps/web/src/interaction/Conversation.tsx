@@ -267,7 +267,7 @@ function Chat(props: { thread: Thread; initial: UIMessage[]; record: Task; /** A
           <Button type="button" variant="outline" size="sm" loading={reading()} disabled={offline() || (start() <= 0 && working())} onClick={() => void earlier()}>{say("older.more")}</Button>
         </div>
       </Show>
-      <Show when={turns().length === 0} fallback={
+      <Show when={turns().length > 0}>
         <div role="log" aria-label={say("label")} aria-live="off" data-testid="turns">
           <ol class="thread">
             <Keyed each={drawn()} by={(turn) => turn.user.id}>{(turn) => <Turn newest={turn().user.id === turns().at(-1)?.user.id} turn={turn()} record={props.record} status={status()} onShow={present} onAnswer={answer} may={may()} onAgain={(question) => void ask(question, false)} onStopped={(id) => props.thread.refresh(id)} />}</Keyed>
@@ -280,15 +280,13 @@ function Chat(props: { thread: Thread; initial: UIMessage[]; record: Task; /** A
             </div>
           </Show>
         </div>
-      }>
-        <Empty icon="lucide-message-circle" title={t("ask.empty")} description={t("ask.hint")} bordered />
       </Show>
       <div ref={end} />
       <AskContext.Provider value={() => (
       <Show when={may()} fallback={<p class="t-meta text-ink-3" data-testid="ask-viewer">{t("ask.viewer")}</p>}>
         <div class="composer-dock">
         <form ref={setForm} class="composer" classList={{ "drop-active": attach.dragging() }} data-testid="ask-form" onSubmit={(event) => { event.preventDefault(); void send(); }}>
-          <textarea ref={(element) => { box = element; }} aria-label={t("ask.label")} placeholder={t("ask.placeholder")} rows={1} maxlength={2000} value={text()} data-testid="ask-input" dir="auto" class="t-read"
+          <textarea ref={(element) => { box = element; }} aria-label={t("ask.label")} placeholder={t("ask.label")} rows={1} maxlength={2000} value={text()} data-testid="ask-input" dir="auto" class="t-read"
             onInput={(event) => setText(event.currentTarget.value)} onKeyDown={(event) => { if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) { event.preventDefault(); void send(); } }} />
           <AttachList attach={attach} busy={working()} />
           <Show when={problem()}>{(why) => <p class="t-text text-bad" role="alert" data-testid="ask-problem">{why()}</p>}</Show>

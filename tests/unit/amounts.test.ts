@@ -20,10 +20,10 @@ describe("money and time", () => {
   });
 
   it("never says at least under a cent, and starts a sentence with a capital", () => {
-    expect([costOf({ microUsd: 400, unpriced: true }), costOf({ microUsd: 20_000, unpriced: true }), costOf({ microUsd: 0, unpriced: true }), costOf({ microUsd: 400 })])
-      .toEqual(["under $0.01, not all priced", "at least $0.02", "not priced", "under $0.01"]);
+    expect([costOf({ microUsd: 400, unpriced: true }), costOf({ microUsd: 20_000, unpriced: true }), costOf({ microUsd: 0, unpriced: true, tokens: 1_200 }), costOf({ microUsd: 400 })])
+      .toEqual(["under $0.01, not all priced", "at least $0.02", "1,200 tokens", "under $0.01"]);
     expect([spentSentence({ microUsd: 400 }, "2 seconds"), spentSentence({ microUsd: 20_000, unpriced: true }, "2 seconds"), spentSentence({ microUsd: 0, unpriced: true }, "2 seconds"), spentSentence({ microUsd: 400 }, undefined), spentSentence({ microUsd: 400, unpriced: true }, undefined), spentSentence({ microUsd: 0 }, undefined)])
-      .toEqual(["Under $0.01, 2 seconds of work.", "At least $0.02, 2 seconds of work.", "2 seconds of work, cost not priced.", "Under $0.01 spent.", "Spent under $0.01, not all priced.", undefined]);
+      .toEqual(["Under $0.01, 2 seconds of work.", "At least $0.02, 2 seconds of work.", "2 seconds of work.", "Under $0.01 spent.", "Spent under $0.01, not all priced.", undefined]);
   });
 
   it("says a unit once where one serves what is used and what there is", () => {

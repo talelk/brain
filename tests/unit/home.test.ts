@@ -57,11 +57,13 @@ describe("the Play offered while a goal is typed", () => {
 });
 
 describe("the goals Home shows", () => {
-  it("are those under way apart from those that ended, six and four at most", () => {
+  it("are those under way apart from those that ended, six and four at most, without one that waits for the person's own decision", () => {
     const states: TaskState[] = ["needs_you", "done", "running", "waiting", "failed", "ready", "running", "running", "running", "stopped", "done", "done"];
-    const { ongoing, ended } = splitGoals(states.map((state, id) => ({ id, state })));
+    const { ongoing, ended } = splitGoals(states.map((state, id) => ({ id, state, doing: null })));
     expect(ongoing.map((goal) => goal.id)).toEqual([0, 2, 3, 5, 6, 7]);
     expect(ended.map((goal) => goal.id)).toEqual([1, 4, 9, 10]);
+    const waits = (mine: boolean) => ({ mine, state: "needs_you" as const, doing: { kind: "needs" as const, taskId: "t", need: { kind: "sign-off" as const }, mine } });
+    expect(splitGoals([waits(true), waits(false)]).ongoing.map((goal) => goal.mine)).toEqual([false]);
   });
   it("names a model by its entry and by what the entry calls", () => {
     expect([modelLabel({ name: "main", model: "qwen3" }), modelLabel({ name: "main", model: "main" })]).toEqual(["main (qwen3)", "main"]);
@@ -79,11 +81,13 @@ describe("the step an inbox item names", () => {
 
 describe("the workspace Home starts goals in", () => {
   const list = [{ id: "a", status: "active", role: "viewer" }, { id: "b", status: "archived", role: "admin" }, { id: "c", status: "active", role: "member" }, { id: "d", status: "active", role: "admin" }] as const;
-  it("is an active one the person is a member of: the one used last, else the first", () => {
+  it("is an active one the person is a member of: the one chosen last, else the one they last started a goal in, else the first", () => {
     expect(startable(list).map((workspace) => workspace.id)).toEqual(["c", "d"]);
     expect(homeWorkspace(list, "d")?.id).toBe("d");
     expect(homeWorkspace(list, "a")?.id).toBe("c");
     expect(homeWorkspace(list, undefined)?.id).toBe("c");
+    expect(homeWorkspace(list, undefined, "d")?.id).toBe("d");
+    expect(homeWorkspace(list, "c", "d")?.id).toBe("c");
     expect(homeWorkspace(list.slice(0, 2), undefined)).toBeUndefined();
   });
 });

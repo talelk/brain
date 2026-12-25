@@ -2,6 +2,7 @@ import { createMemo, createSignal, For, lazy, Match, Show, Suspense, Switch, typ
 import { A } from "@solidjs/router";
 import { Button } from "@talelk/newui-atoms";
 import type { Note, SubtaskSummary, Task, Approval } from "@brain/contracts";
+import { cameOf, plainPaths, resultFiles, reviewsOf } from "@brain/contracts/came";
 import { artifactUrl, command, useAction } from "../data/api";
 import { offline } from "../data/live";
 import { usePlace } from "../data/session";
@@ -9,8 +10,10 @@ import { human, t, tn } from "../i18n";
 import { useNow } from "../lib/clock";
 import { bytes, costOf, count, dateTime, deedText, duration, isolate, money, quoted, sentenceStart, shortHash, spentSentence, titleOf, tokens } from "../lib/format";
 import { Ago } from "./ui/Ago";
-import { activeMs, handedOver, hasEnded, headlineOf, judgesResult, lastDeed, leafSteps, needsOf, nowOf, replanning, resultFiles, segmentOf, paintOf, stepsOf, STRIPED_FROM, tally, underWay, type Step } from "../lib/progress";
+import { activeMs, hasEnded, headlineOf, judgesResult, lastDeed, leafSteps, needsOf, nowOf, replanning, segmentOf, paintOf, stepsOf, STRIPED_FROM, tally, underWay, type Step } from "../lib/progress";
 import { goalName, said } from "../lib/said";
+import { CameFiles, Opening, Reviewed } from "./Came";
+import { KeepCaseButton } from "./Controls";
 import { TaskDecision } from "./Decision";
 import { GoalLimits } from "./GoalLimits";
 import { GoalText } from "./GoalText";
@@ -19,7 +22,6 @@ import { DownloadHandoff } from "./HandOver";
 import { EvaluationCard, ReplayNote, reportSentence } from "./Evaluation";
 import { LimitNotice, QueuedNotice } from "./Limits";
 import { OutcomePanel } from "./Outcome";
-import { Outputs } from "./Outputs";
 import { ProgressNote } from "./Progress";
 import { ProofCard } from "./Proof";
 import { hasResult, LeftOut, PullList, ResultText, resultTitle, RunsTable, Superseded } from "./Records";
@@ -156,7 +158,8 @@ const Cell = (props: { label: string; value: string; note?: string | undefined }
  */
 export function GoalRail(props: { record: Task; more: boolean; /** The proof stands in the side panel of the thread; the evidence view holds it itself. */ proof: boolean }): JSX.Element {
   const now = useNow(1000);
-  const files = () => handedOver(props.record);
+  /** What work under way has left so far: once it has ended this leads the page. */
+  const files = () => (hasEnded(props.record) ? [] : (() => { const came = cameOf(props.record); return [...came.asked, ...came.more, ...came.working]; })());
   /** What a run used is what its replays did; its own goal does no work. */
   const run = () => (props.record.evaluation === "run" ? props.record.report : null);
   const since = (): number => (props.record.finishedAt ?? now()) - props.record.createdAt;
@@ -164,10 +167,10 @@ export function GoalRail(props: { record: Task; more: boolean; /** The proof sta
   const brief = (ms: number): string => (ms > 0 && ms < 1000 ? t("time.underSecond.short") : duration(ms));
   const elapsed = (): string | undefined => (since() < 1000 && activeMs(props.record, now()) < 1000 ? undefined : t(props.record.finishedAt === null ? "goal.time.elapsed" : "goal.time.took", { time: duration(since()) }));
   /** What the goal cost, of work that says nothing of a price: how much it used instead. */
-  const cost = (): { value: string; note: string | undefined } => {
+  const cost = (): { label?: string; value: string; note: string | undefined } => {
     const { unpriced, usage } = props.record;
     if (!unpriced) return { value: money(usage.microUsd), note: undefined };
-    if (usage.microUsd <= 0) return { value: t("cost.unpriced.head"), note: tokens(usage) };
+    if (usage.microUsd <= 0) return { label: t("goal.limit.goal.tokens"), value: count(usage.inputTokens + usage.outputTokens), note: undefined };
     // Under a cent the note alone says that not all of it is priced: "at least under" would say nothing.
     return { value: usage.microUsd < 10_000 ? money(usage.microUsd) : costOf({ microUsd: usage.microUsd, unpriced }), note: t("goal.cost.unpriced") };
   };
@@ -175,7 +178,7 @@ export function GoalRail(props: { record: Task; more: boolean; /** The proof sta
     <>
       <div class="goal-stats grid grid-cols-2 gap-3 max-sm:flex max-sm:flex-wrap max-sm:gap-x-5 max-sm:gap-y-0">
         <Show when={run()} fallback={<>
-          <Cell label={t("task.cost")} value={cost().value} note={cost().note} />
+          <Cell label={cost().label ?? t("task.cost")} value={cost().value} note={cost().note} />
           <Cell label={t("goal.time")} value={brief(activeMs(props.record, now()))} note={elapsed()} />
         </>}>
           {(report) => <>
@@ -189,11 +192,11 @@ export function GoalRail(props: { record: Task; more: boolean; /** The proof sta
       {/* The proof is a side panel: a summary beside the thread, whole when asked for. */}
       <Show when={props.proof ? props.record.proof : undefined}>{(proof) => <div class="@container"><ProofCard task={props.record} proof={proof()} /></div>}</Show>
       <GoalLimits task={props.record} />
-      <Show when={files().length > 0 || props.record.pullRequests.length > 0}>
+      <Show when={files().length > 0 || (!hasEnded(props.record) && props.record.pullRequests.length > 0)}>
         <section aria-label={t("goal.deliverables")} class="rounded-card border border-rule bg-sheet px-4 py-3" data-testid="goal-deliverables">
           <h2 class="mb-1.5 t-text font-semibold text-ink-2">{t("goal.deliverables")}</h2>
           <ul class="flex flex-col gap-1">
-            {/* A long goal shows the files asked for, then what it saved last. */}
+            {/* A long goal shows the files asked for first. */}
             <For each={files().slice(0, 8)}>
               {(file) => (
                 <li class="flex items-center gap-2 t-text">
@@ -222,13 +225,10 @@ export function GoalRail(props: { record: Task; more: boolean; /** The proof sta
 function Needs(props: { record: Task; onSelect: (id: string) => void }): JSX.Element {
   const place = usePlace();
   const mine = useMine(() => props.record);
-  const needs = () => needsOf(props.record);
   return (
-    <Show when={needs().length > 0}>
-      <Turn role="decision" label={t(mine() ? "thread.decision" : "thread.decision.others")}>
       <Part title={t(mine() ? "goal.needs" : "goal.needs.others")} testid="goal-needs" bare>
         <ul class="flex flex-col gap-4">
-          <Keyed each={needs()} by={(task) => task.id}>
+          <Keyed each={needsOf(props.record)} by={(task) => task.id}>
             {(task) => (
               <li>
                 <TaskDecision workspaceId={place.id()} role={place.summary().role} task={task()} onSelect={props.onSelect}
@@ -245,8 +245,6 @@ function Needs(props: { record: Task; onSelect: (id: string) => void }): JSX.Ele
           </Keyed>
         </ul>
       </Part>
-      </Turn>
-    </Show>
   );
 }
 
@@ -257,7 +255,6 @@ const madeOf = (record: Task): Approval[] => record.approvals.filter((approval) 
 function Changes(props: { record: Task }): JSX.Element {
   return (
     <Show when={madeOf(props.record).length > 0}>
-      <Turn role="result">
       <Part title={t("goal.changes")} testid="goal-changes">
         <Keyed each={madeOf(props.record)} by={(approval) => approval.id}>
           {(approval) => (
@@ -271,28 +268,30 @@ function Changes(props: { record: Task }): JSX.Element {
           )}
         </Keyed>
       </Part>
-      </Turn>
     </Show>
   );
 }
 
-/** What came of a goal that has something to say of it: the result, then what it leaves. */
+/** What came of a goal: the file that was asked for, the verdict of its last review, and what the agent says of it. A result that is being judged is shown in the decision. */
 function Result(props: { record: Task }): JSX.Element {
   const place = usePlace();
-  const files = () => resultFiles(props.record);
-  /** A goal whose result is being judged shows it in the decision. */
+  const kept = (): boolean => resultFiles(props.record).length > 0;
   const judged = (): boolean => place.can(directingRole(props.record)) && judgesResult(props.record.needs);
+  const part = "border-t border-rule pt-4 first:border-t-0 first:pt-0";
+  const words = (): JSX.Element => <Show when={hasResult(props.record)}><div class={part}><Opening><ResultText task={props.record} /></Opening></div></Show>;
   return (
-    <Show when={hasResult(props.record) && !judged()}>
-      <Turn role="result">
+    <Show when={(hasResult(props.record) || kept() || props.record.pullRequests.length > 0) && !judged()}>
       {/* Where a change was made, what the agent wrote before it was approved is its proposal, no result of the change. */}
-      <Part title={props.record.state === "done" && madeOf(props.record).length > 0 ? t("goal.proposal") : resultTitle(props.record)} testid="goal-result">
+      <Part title={props.record.state === "done" && madeOf(props.record).length > 0 ? t("goal.proposal") : hasResult(props.record) ? resultTitle(props.record) : t("task.result")} testid="goal-result" bare={props.record.state === "done" && madeOf(props.record).length === 0}>
         <div class="flex flex-col gap-4 rounded-card border border-rule bg-sheet p-4 sm:p-5">
-          <ResultText task={props.record} />
-          <Show when={files().length > 0}><Outputs files={files().map((file) => ({ name: file.name, bytes: file.bytes, url: artifactUrl(file.digest) }))} /></Show>
+          {/* Why it failed is the first thing to know of a goal that did. */}
+          <Show when={props.record.state === "failed"}>{words()}</Show>
+          <Show when={kept()}><div class={part}><CameFiles record={props.record} open /></div></Show>
+          <Show when={reviewsOf(props.record).length > 0}><div class={part}><Reviewed record={props.record} /></div></Show>
+          <Show when={props.record.state !== "failed"}>{words()}</Show>
+          <Show when={props.record.pullRequests.length > 0}><div class={part}><PullList pulls={props.record.pullRequests} /></div></Show>
         </div>
       </Part>
-      </Turn>
     </Show>
   );
 }
@@ -501,7 +500,7 @@ function Activity(props: { notes: readonly Note[] }): JSX.Element {
                   <Show when={note().discarded}><span class="inline-flex items-center gap-1 font-semibold text-ink-3"><Icon name="lucide-circle-slash-2" class="size-3" />{t("goal.activity.setAside")}</span></Show>
                   <Ago at={note().at} />
                 </p>
-                <p class={`whitespace-pre-wrap break-words ${note().discarded ? "text-ink-3 line-through" : "text-ink"}`} dir="auto">{note().direction ? note().text : said(note().text)}</p>
+                <Opening><p class={`whitespace-pre-wrap break-words ${note().discarded ? "text-ink-3 line-through" : "text-ink"}`} dir="auto">{note().direction ? note().text : plainPaths(said(note().text))}</p></Opening>
               </li>
             )}
           </Keyed>
@@ -523,12 +522,19 @@ function Details(props: { record: Task; onPlan: () => void }): JSX.Element {
       <LeftOut record={props.record} />
       <Show when={props.record.subtasks.length > 0}><div><Button variant="outline" size="md" iconLeft="lucide-workflow" onClick={props.onPlan}>{t("goal.openPlan")}</Button></div></Show>
       <Show when={props.record.parentId === null && !props.record.evaluation}><DownloadHandoff task={props.record} /></Show>
+      <KeepCaseButton task={props.record} />
     </Disclosure>
   );
 }
 
-/** The reading column of a goal, in the order a person asks: the proof of one that ended, what needs them, the result, and the rest. */
+/** The changes that were made and what came of the work. */
+const Came = (props: { record: Task }): JSX.Element => <div class="flex min-w-0 flex-col gap-6"><Changes record={props.record} /><Result record={props.record} /></div>;
+
+/** The reading column of a goal, in the order a person asks: what came of one that ended, what needs them, and how it was done. */
 export function GoalReading(props: { record: Task; onSelect: (id: string) => void; onPlan: () => void; onEvidence: () => void }): JSX.Element {
+  const ended = (): boolean => hasEnded(props.record);
+  const mine = useMine(() => props.record);
+  const waits = (): boolean => needsOf(props.record).length > 0;
   return (
     // The goal of an evaluation has no work of its own to read: its report is what there is.
     <Show when={props.record.evaluation !== "run"} fallback={
@@ -539,18 +545,22 @@ export function GoalReading(props: { record: Task; onSelect: (id: string) => voi
     }>
     <div class="flex min-w-0 flex-col gap-8">
       <Show when={props.record.evaluation === "case"}><ReplayNote task={props.record} /></Show>
-      {/* The thread of the goal, in the order it happened: what was asked, what Brain made of it, its plan and its work, what was said on the way, what waits for the person, what came of it. */}
+      {/* What came of a goal that ended is what a person opens it for: it stands before the thread of how it was done. */}
+      <Show when={ended()}><Came record={props.record} /></Show>
+      {/* A decision that waits for this person is what they came for: it stands first too. One that waits for someone else has its place in the thread. */}
+      <Show when={waits() && mine()}><Needs record={props.record} onSelect={props.onSelect} /></Show>
+      {/* The thread of the goal, in the order it happened: what was asked, what Brain made of it, its plan and its work, what was said on the way, what waits for the person. */}
+      <Part title={t("goal.how")} bare={!ended()}>
       <ol class="thread" aria-label={t("thread.label")} data-testid="goal-thread">
         <Understood record={props.record} />
-        {/* What waits for the person comes right after what was asked: it is what they came for. */}
-        <Needs record={props.record} onSelect={props.onSelect} />
+        <Show when={waits() && !mine()}><Turn role="decision" label={t("thread.decision.others")}><Needs record={props.record} onSelect={props.onSelect} /></Turn></Show>
         <Progress record={props.record} onSelect={props.onSelect} onEvidence={props.onEvidence} />
         <AsItWorks record={props.record} />
         <Activity notes={props.record.notes} />
-        <Changes record={props.record} />
-        <Result record={props.record} />
+        <Show when={!ended() && (madeOf(props.record).length > 0 || hasResult(props.record))}><Turn role="result"><Came record={props.record} /></Turn></Show>
         <Learned record={props.record} />
       </ol>
+      </Part>
       <Details record={props.record} onPlan={props.onPlan} />
     </div>
     </Show>

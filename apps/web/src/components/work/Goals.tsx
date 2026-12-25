@@ -90,7 +90,7 @@ function GoalRow(props: { task: TaskSummary; /** A heading above says its state:
       <Show when={links().length > 0}><span class="chain-bar max-lg:hidden" role="img" aria-label={words()} title={words()} style={{ "background-image": bar(links()), "inline-size": `${Math.min(88, Math.max(20, links().length * 18))}px`, opacity: state() === "done" ? 0.55 : 1 }} /></Show>
       <Ago narrow class="w-24 shrink-0 truncate whitespace-nowrap text-end t-meta tabular text-ink-3 max-sm:w-16" at={task().createdAt} />
       {/* An evaluation's own goal does no work: what its replays cost is said on its page. */}
-      <span class="w-28 shrink-0 whitespace-nowrap text-end t-text tabular text-ink-2 max-sm:hidden">{task().evaluation === "run" || (task().unpriced && task().microUsd <= 0) ? "" : costOf(task())}</span>
+      <span class="w-28 shrink-0 whitespace-nowrap text-end t-text tabular text-ink-2 max-sm:hidden">{task().evaluation === "run" ? "" : costOf(task())}</span>
     </li>
   );
 }

@@ -33,7 +33,8 @@ test("a conversation is attached to a goal: it is asked, answered as it is writt
   const library: string[] = [];
   page.on("response", (response) => { if (/\/assets\/.*\.js$/u.test(response.url())) void response.text().then((body) => { if (body.includes("TEXT_MESSAGE_CONTENT")) library.push(response.url()); }, () => undefined); });
   await signIn(page, stack);
-  // Home draws the composer, which asks for the library when the browser is idle; what follows is a page that asks for nothing.
+  // Home asks for the library once there are words to say something of, when the browser is idle; what follows is a page that asks for nothing.
+  await page.getByRole("textbox").first().fill("Summarise the tickets of the week");
   await expect.poll(() => library.length, { timeout: 15_000 }).toBeGreaterThan(0);
   library.length = 0;
   await page.goto(`${stack.url}/w/starter/tasks/${goal}`);
@@ -45,7 +46,6 @@ test("a conversation is attached to a goal: it is asked, answered as it is writt
   expect(library).toEqual([]);
   const panel = page.getByTestId("conversation");
   await expect(panel).toBeVisible();
-  await expect(panel).toContainText("Nothing asked yet");
   await page.screenshot({ path: `${shots}/empty-${test.info().project.name}.png`, fullPage: true });
 
   // A question, answered as it is written, with what Brain read.

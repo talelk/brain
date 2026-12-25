@@ -23,16 +23,11 @@ const SteerDialog = lazy(async () => ({ default: (await import("./SteerDialog"))
 export function Controls(props: { task: Task }): JSX.Element {
   const place = usePlace();
   const [steering, setSteering] = createSignal(false);
-  const [keeping, setKeeping] = createSignal(false);
   /** Whether the person may direct it; anyone who may stop work may pause or stop it. */
   const directs = (): boolean => place.can(directingRole(props.task));
   /** A task of an evaluation is changed by nobody: it can only be stopped. */
   const real = (): boolean => props.task.evaluation === undefined;
   const open = (): boolean => !hasEnded(props.task);
-  /** An ended goal is what a case is drawn from; only an admin saves one. */
-  const keepable = (): boolean => real() && !open() && place.can("admin") && !ownFiles();
-  /** A goal that changes the workspace's own files (set-up, tuning, healing, learning) is nothing to replay as an evaluation. */
-  const ownFiles = (): boolean => props.task.play === "set-up" || props.task.play === OPTIMIZE_PLAY || props.task.heals !== undefined || props.task.learns !== undefined;
   const paused = (): boolean => props.task.steer.paused;
   const pause = useAction(async (value: boolean) => { await command("task.steer", { workspaceId: place.id(), taskId: props.task.id, paused: value }); done(t(value ? "toast.paused" : "toast.resumed")); });
   const stop = useAction(async () => { await command("task.stop", { workspaceId: place.id(), taskId: props.task.id }); done(t("toast.stopped")); });
@@ -41,7 +36,7 @@ export function Controls(props: { task: Task }): JSX.Element {
   /** Stopping a goal Brain archived closes it for good, so what it holds can be forgotten. */
   const close = useAction(async () => { await command("task.stop", { workspaceId: place.id(), taskId: props.task.id }); done(t("toast.closed")); });
   /** Whether any button is there: a goal that ended well, or one read by a viewer, has none. */
-  const any = (): boolean => place.can("member") && (open() || retriable() || keepable() || (real() && props.task.proof?.archived === true));
+  const any = (): boolean => place.can("member") && (open() || retriable() || (real() && props.task.proof?.archived === true));
   return (
     <Show when={any()}>
     <div class="flex flex-col gap-2">
@@ -52,14 +47,25 @@ export function Controls(props: { task: Task }): JSX.Element {
         </Show>
         <Show when={directs() && retriable()}><Button variant="solid" theme="blue" size="md" iconLeft="lucide-rotate-cw" loading={retry.busy()} disabled={offline()} onClick={() => void retry.run()}>{t("task.retry")}</Button></Show>
         <Show when={directs() && real()}><HandOverButton task={props.task} /></Show>
-        <Show when={keepable()}><Button variant="outline" size="md" iconLeft="lucide-flask-conical" disabled={offline()} onClick={() => setKeeping(true)}>{t("eval.keep")}</Button></Show>
         <Show when={place.can("member") && open()}><span class="sm:ms-auto"><ConfirmButton label={t("control.stop")} confirm={t("control.stop.confirm")} busy={stop.busy()} onConfirm={() => void stop.run()} icon="lucide-square" /></span></Show>
         <Show when={place.can("member") && real() && props.task.proof?.archived}><span class="sm:ms-auto"><ConfirmButton label={t("control.close")} confirm={t("control.close.confirm")} busy={close.busy()} onConfirm={() => void close.run()} icon="lucide-archive-x" /></span></Show>
       </div>
       <Failure error={pause.error() ?? stop.error() ?? retry.error() ?? close.error()} />
       <Show when={steering()}><Suspense><SteerDialog task={props.task} open={steering()} onClose={() => setSteering(false)} /></Suspense></Show>
-      <Show when={keeping()}><Suspense><KeepCase task={props.task} onClose={() => setKeeping(false)} /></Suspense></Show>
     </div>
+    </Show>
+  );
+}
+
+/** An ended goal is what an evaluation case is drawn from; only an admin saves one, and never of a goal that changes the workspace's own files (set-up, tuning, healing, learning). */
+export function KeepCaseButton(props: { task: Task }): JSX.Element {
+  const place = usePlace();
+  const [keeping, setKeeping] = createSignal(false);
+  const ownFiles = (): boolean => props.task.play === "set-up" || props.task.play === OPTIMIZE_PLAY || props.task.heals !== undefined || props.task.learns !== undefined;
+  return (
+    <Show when={props.task.evaluation === undefined && hasEnded(props.task) && place.can("admin") && !ownFiles()}>
+      <div><Button variant="outline" size="md" iconLeft="lucide-flask-conical" disabled={offline()} onClick={() => setKeeping(true)}>{t("eval.keep")}</Button></div>
+      <Show when={keeping()}><Suspense><KeepCase task={props.task} onClose={() => setKeeping(false)} /></Suspense></Show>
     </Show>
   );
 }

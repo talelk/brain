@@ -1,7 +1,7 @@
 import { ASK_PLAY, SET_UP_PLAY } from "@brain/contracts/setup";
 import { OPTIMIZE_PLAY } from "@brain/contracts/strategy";
 import { wordsOf } from "@brain/contracts/words";
-import type { SnapshotManifest, TaskState, TaskSummary, WorkspaceSummary } from "@brain/contracts";
+import type { OverviewGoal, SnapshotManifest, TaskSummary, WorkspaceSummary } from "@brain/contracts";
 import { roleAtLeast } from "./model";
 
 /** What Home works out from what the Governor answers (docs/model.md, "Where things are in the app"). Pure, so it is tested by itself. */
@@ -31,10 +31,10 @@ export function orderedPlays(snapshot: Pick<SnapshotManifest, "plays" | "packs">
   return [...new Set([...started.filter((name) => names.includes(name)), ...rest])];
 }
 
-/** The goals of Home apart: those under way, waiting ones included, and those that ended lately, each in the order given. */
-export function splitGoals<T extends { readonly state: TaskState }>(goals: readonly T[]): { readonly ongoing: T[]; readonly ended: T[] } {
+/** The goals of Home apart: those under way, waiting ones included, and those that ended lately, each in the order given. One that waits for the person's own decision is said by the line above them and by the Inbox, and is no card. */
+export function splitGoals<T extends Pick<OverviewGoal, "state" | "doing">>(goals: readonly T[]): { readonly ongoing: T[]; readonly ended: T[] } {
   const over = (goal: T): boolean => goal.state === "done" || goal.state === "failed" || goal.state === "stopped";
-  return { ongoing: goals.filter((goal) => !over(goal)).slice(0, CARDS), ended: goals.filter(over).slice(0, ENDED_CARDS) };
+  return { ongoing: goals.filter((goal) => !over(goal) && !(goal.doing?.kind === "needs" && goal.doing.mine)).slice(0, CARDS), ended: goals.filter(over).slice(0, ENDED_CARDS) };
 }
 
 /** The words a person typed that a Play shares before it is offered, and how much of its title they must say. */
@@ -61,8 +61,8 @@ export function playFor(typed: string, plays: ReadonlyArray<{ readonly name: str
 export const startable = <T extends Pick<WorkspaceSummary, "status" | "role">>(workspaces: readonly T[]): T[] =>
   workspaces.filter((workspace) => workspace.status === "active" && roleAtLeast(workspace.role, "member"));
 
-/** The workspace Home starts goals in across all workspaces: the one used last, else the first. */
-export function homeWorkspace<T extends Pick<WorkspaceSummary, "id" | "status" | "role">>(workspaces: readonly T[], last: string | undefined): T | undefined {
+/** The workspace Home starts goals in across all workspaces: the one chosen last in this browser, else the one the person last started a goal in, else the first. */
+export function homeWorkspace<T extends Pick<WorkspaceSummary, "id" | "status" | "role">>(workspaces: readonly T[], last: string | undefined, startedIn?: string): T | undefined {
   const choices = startable(workspaces);
-  return choices.find((workspace) => workspace.id === last) ?? choices[0];
+  return choices.find((workspace) => workspace.id === last) ?? choices.find((workspace) => workspace.id === startedIn) ?? choices[0];
 }

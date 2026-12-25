@@ -13,7 +13,8 @@ export function Digest(props: { digest: DailyDigest }): JSX.Element {
   const facts = (): string[] => [
     tn("digest.finished", props.digest.finished), tn("digest.failed", props.digest.failed),
     ...(props.digest.learned > 0 ? [tn("digest.learned", props.digest.learned)] : []),
-    t("digest.cost", { cost: money(props.digest.microUsd) }),
+    // Nothing priced says nothing of what the day cost.
+    ...(props.digest.microUsd > 0 ? [t("digest.cost", { cost: money(props.digest.microUsd) })] : []),
   ];
   return (
     <section class="mb-4 flex items-start gap-3 rounded-card border border-rule bg-sheet px-4 py-3" aria-labelledby="digest-title" data-testid="digest">

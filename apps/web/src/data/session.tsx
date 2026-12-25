@@ -7,6 +7,8 @@ import { useQuery, type Loaded } from "./api";
 export interface Session {
   readonly user: Accessor<User>;
   readonly workspaces: Accessor<readonly WorkspaceSummary[]>;
+  /** The workspace the person last started a goal in. */
+  readonly startedIn: Accessor<string | undefined>;
   /** What all the person's workspaces are doing: Home, the Inbox, and the counts of the navigation. */
   readonly overview: Loaded<Overview>;
   readonly refetch: () => void;

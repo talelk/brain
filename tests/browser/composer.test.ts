@@ -33,7 +33,9 @@ test("the composer says what it understood: a question is answered by a goal tha
   await page.goto(`${stack.url}/w/starter`);
   const box = page.getByRole("textbox", { name: "Your goal" });
   const card = page.getByTestId("understood");
-  await expect(card).toContainText("Brain shows what it understood before anything starts.");
+  // Before there are words nothing was understood: only the choice stands there.
+  await expect(page.getByRole("radio", { name: "A goal", exact: true })).toBeVisible();
+  await expect(card).toHaveCount(0);
 
   // A question about work that exists: the card says so, what the button does, and that it costs; nothing starts until the button.
   await box.fill("What did the dependency check find?");
@@ -89,7 +91,7 @@ test("the composer says what it understood: a question is answered by a goal tha
   await box.fill("Fix the flaky login test");
   await expect(card).toContainText("A goal · No Play or schedule fits these words.");
   const heights = new Set<number>();
-  for (const words of ["", "What failed this week?", "Fix the flaky login test", "Create a daily agent that checks our projects", "Run the dependency check every Monday at 9"]) {
+  for (const words of ["What failed this week?", "Fix the flaky login test", "Create a daily agent that checks our projects", "Run the dependency check every Monday at 9"]) {
     await box.fill(words);
     await expect(card).toBeVisible();
     heights.add(Math.round((await card.boundingBox())?.height ?? 0));

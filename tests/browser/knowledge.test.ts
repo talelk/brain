@@ -179,6 +179,8 @@ test("an ended goal is kept as an evaluation case, run from Memory with nothing 
 
   await signIn(page, stack);
   await page.goto(`${stack.url}/w/starter/tasks/${taskId}`);
+  // It is no step of reading a result: it stands under Details.
+  await page.getByText("Details", { exact: true }).click();
   await page.getByRole("button", { name: "Keep as evaluation case" }).click();
   const dialog = page.getByTestId("keep-case");
   await dialog.getByLabel("What must be true when it is done").fill("The total is given");

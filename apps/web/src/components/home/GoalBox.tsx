@@ -186,6 +186,12 @@ export function GoalBox(props: {
   /** The turn is one card for good: the card reads the box's live values itself, so that a keystroke or a choice never remakes it (its live region, the focus on a mode button). */
   const understood = [card("understood", null)];
   /** What Brain understood of the words, as the part of its turn: what they were taken for and why, what the button does, and the choice of another reading in one click. */
+  const modes = (): JSX.Element => (
+    <Show when={options().length > 1}>
+      <TabButtons wrap class="goal-mode justify-start self-start" label={t("goal.mode")} value={mode()} onValueChange={(value) => { setPinned(value as Mode); start.clear(); }}
+        options={options().map((value) => ({ value, label: t(value === "change" ? "goal.setup.describe" : (`goal.is.${value}` as MessageKey)) }))} />
+    </Show>
+  );
   const draw: Draw = {
     part: () => (
       <section class="understood flex min-h-[15rem] flex-col gap-2 rounded-card border border-rule bg-wash px-4 py-2.5 sm:min-h-[8.5rem]" aria-labelledby="understood-title" data-testid="understood" data-mode={mode()}>
@@ -196,10 +202,7 @@ export function GoalBox(props: {
             <p class="t-meta text-ink-2" dir="auto">{next()}</p>
           </Show>
         </div>
-        <Show when={options().length > 1}>
-          <TabButtons wrap class="goal-mode justify-start self-start" label={t("goal.mode")} value={mode()} onValueChange={(value) => { setPinned(value as Mode); start.clear(); }}
-            options={options().map((value) => ({ value, label: t(value === "change" ? "goal.setup.describe" : (`goal.is.${value}` as MessageKey)) }))} />
-        </Show>
+        {modes()}
       </section>
     ),
     pause: () => null,
@@ -251,7 +254,10 @@ export function GoalBox(props: {
       {props.chips}
       <Show when={carded()}>
         {/* What Brain understood is its turn in the thread under the box, a structured part drawn by the page's own card; it holds the room of its longest reading, so the thread does not move while typing. */}
-        <Turns id={`composer:${place.id()}`} class="mt-2 flex flex-col gap-3" messages={understood} pauses={[]} draw={draw} testid="composer-turns" />
+        {/* Before there are words nothing was understood: only the choice stands there. */}
+        <Show when={goal().trim() !== ""} fallback={modes()}>
+          <Turns id={`composer:${place.id()}`} class="mt-2 flex flex-col gap-3" messages={understood} pauses={[]} draw={draw} testid="composer-turns" />
+        </Show>
       </Show>
       <Failure error={start.error()} class="mt-3" />
       {/* Keyed: a second question is a new answer, never the first one left on the screen. */}
