@@ -2681,6 +2681,9 @@ what every pack is held to, writes it into `packs/<name>/` and shows what it may
 effect, hosts (any public host marked) and secrets, with a tool declared lower than Brain
 treats it marked, the commands its Plays run to verify work, and which files of the packs it
 requires it replaces.
+A folder that is one skill, with a `SKILL.md` and no `plugin.json`, as most skills are published, is
+taken as a pack of that skill: its manifest is written from the skill's name and description, and
+the skill reaches a workspace as a pack does, where an agent's form gives it to an agent.
 Nothing uses it until it is released like any other pack; where it came from is in the audit
 log. Sharing a pack is pushing the admin workspace's folder to its `[git] remote`. A pack
 moves only between Brains that read the same format: another is refused, not adapted.

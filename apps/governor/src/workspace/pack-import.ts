@@ -1,4 +1,4 @@
-import { BrainError, MAX_FILE_BYTES, MAX_WRITE_BYTES, PACK_MANIFEST, packContents, packPath, pathProblem, PLATFORM_PACK, readPackManifest, splitPackRef, gitAuthorization, type Effect, type PackImport, type Problem } from "@brain/contracts";
+import { BrainError, isSkillName, MAX_FILE_BYTES, MAX_WRITE_BYTES, PACK_MANIFEST, PACK_SCHEMA, packContents, packPath, pathProblem, PLATFORM_PACK, readPackManifest, splitPackRef, gitAuthorization, type Effect, type PackImport, type Problem } from "@brain/contracts";
 import fs from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -11,15 +11,32 @@ import { releasedDirOf, releasedVersions, type Files } from "./files";
 import { readFolderAt } from "./git";
 import { loadWorkspace } from "./load";
 import { packShapeProblems } from "./pack-shape";
+import { readSkill, skillNamed } from "./skill";
 
 /** Reading a pack out of another repository (docs/model.md, "Packs are kept and delivered here"): fetched at one commit and held to what every pack is held to. */
 const MOST_FILES = 500;
+const SKILL = "SKILL.md";
 const COMMIT = /^[0-9a-f]{40}$/u;
 const encode = (text: string): Uint8Array => new TextEncoder().encode(text);
 const decode = (bytes: Uint8Array): string => new TextDecoder().decode(bytes);
 const refused = (message: string, problems?: Problem[]): BrainError => new BrainError("INVALID_INPUT", message, problems);
 
 export interface Source { readonly repo: string; readonly ref?: string | undefined; readonly path: string; readonly credential?: string | undefined }
+
+/**
+ * A folder that is one skill, as most are published: a pack of that skill, with the manifest its `SKILL.md` gives. The name stands in no
+ * folder of the pack before it is checked with the rest. Any other folder is what it is.
+ */
+function asPack(files: Files): Files {
+  const text = files.has(PACK_MANIFEST) ? undefined : files.get(SKILL);
+  if (text === undefined) return files;
+  const name = skillNamed(decode(text)) ?? "";
+  if (!isSkillName(name)) throw refused(`${SKILL} does not name its skill`, [{ path: SKILL, message: "its frontmatter gives a name in lower-case letters, digits and single dashes" }]);
+  const read = readSkill(name, decode(text));
+  if ("problem" in read) throw refused(`${SKILL} is not valid`, [{ path: SKILL, message: read.problem }]);
+  const manifest = { $schema: PACK_SCHEMA, name, description: read.description };
+  return new Map([[PACK_MANIFEST, encode(`${JSON.stringify(manifest, null, 2)}\n`)], ...[...files].map(([path, bytes]) => [`skills/${name}/${path}`, bytes] as const)]);
+}
 
 /** The commit a ref names and the files of the pack's folder there. Hidden files are not part of a pack. */
 export async function fetchPack(gov: Gov, source: Source): Promise<{ commit: string; files: Files }> {
@@ -41,8 +58,8 @@ export async function fetchPack(gov: Gov, source: Source): Promise<{ commit: str
       throw refused(`The repository could not be read at ${source.ref ?? "its default branch"}: ${e instanceof Error ? e.message.split("\n")[0] : "it did not answer"}`);
     }
     const found = await readFolderAt(dir, commit, folder === "" ? "" : `${folder}/`);
-    const files: Files = new Map([...found].filter(([path]) => !path.split("/").some((part) => part.startsWith("."))));
-    if (!files.has(PACK_MANIFEST)) throw refused(`There is no ${PACK_MANIFEST} ${folder === "" ? "at the root of the repository" : `in ${folder}`}`);
+    const files = asPack(new Map([...found].filter(([path]) => !path.split("/").some((part) => part.startsWith(".")))));
+    if (!files.has(PACK_MANIFEST)) throw refused(`There is no ${PACK_MANIFEST} and no ${SKILL} ${folder === "" ? "at the root of the repository" : `in ${folder}`}`);
     const sizes = [...files.values()].map((bytes) => bytes.length);
     if (files.size > MOST_FILES || sizes.some((size) => size > MAX_FILE_BYTES) || sizes.reduce((sum, size) => sum + size, 0) > MAX_WRITE_BYTES) throw refused("The pack is too large: at most 500 files, 5 MB each and 20 MB in all");
     const odd = [...files.keys()].flatMap((path) => { const problem = pathProblem(path); return problem ? [{ path, message: problem }] : []; });
