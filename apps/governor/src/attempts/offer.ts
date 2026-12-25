@@ -1,4 +1,5 @@
 import { effectOf, fieldSchema, type JobOffer, type OfferProject, type OfferTool, secretName, type Size, type SnapshotManifest, wordsOf } from "@brain/contracts";
+import { askerOf } from "../auth/about";
 import type { Gov } from "../dispatch";
 import { mocksOf } from "../evaluation/run";
 import { searchMemory } from "../memory/memory";
@@ -127,10 +128,11 @@ function contextOf(subject: Subject, review: NonNullable<Offered["review"]>, res
   const findings = findingsOf(db, task);
   // The documents people gave the goal, and with the directions this attempt reads: data for it to read, placed by the runner.
   const documents = composed ? givenDocuments(gov, { id: task.root_id, workspace_id: task.workspace_id }, new Set(directions.map((note) => note.id))) : [];
+  const person = composed ? askerOf(db, task.root_id) : undefined;
   const words = composed ? [...wordsOf(`${task.title} ${task.goal}`)].join(" ") : "";
   const memory = searchMemory(gov, attempt.workspace_id, words, MEMORY_HITS).map(({ name, title, text }) => ({ name, title, text }));
   const rest = {
-    results, ...(before === "" ? {} : { previous: { result: before } }), directions: directions.map(plain), ...(documents.length > 0 ? { documents } : {}), answers, ...(waits.length > 0 ? { waits } : {}), ...(handed ? { handoff: handed } : {}), ...(payload.replan ? { replan: replanOffer(gov, task, attempt) } : {}),
+    results, ...(before === "" ? {} : { previous: { result: before } }), directions: directions.map(plain), ...(person ? { person } : {}), ...(documents.length > 0 ? { documents } : {}), answers, ...(waits.length > 0 ? { waits } : {}), ...(handed ? { handoff: handed } : {}), ...(payload.replan ? { replan: replanOffer(gov, task, attempt) } : {}),
     ...(outcome ? { outcome } : {}), ...(payload.verification ? { verification: payload.verification } : {}), ...(review.length > 0 ? { review } : {}), ...(memory.length > 0 ? { memory } : {}),
   };
   const told = { findings, results, said: Math.max(0, ...directions.map((note) => note.id)) };

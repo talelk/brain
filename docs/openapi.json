@@ -1466,6 +1466,7 @@
                     "memory",
                     "notes",
                     "outcome",
+                    "person",
                     "plays",
                     "previous",
                     "replan",
@@ -2262,6 +2263,7 @@
               "memory",
               "notes",
               "outcome",
+              "person",
               "plays",
               "previous",
               "replan",
@@ -3575,6 +3577,9 @@
             "type": "boolean"
           },
           "startedIn": {
+            "type": "string"
+          },
+          "about": {
             "type": "string"
           },
           "chat": {

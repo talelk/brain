@@ -232,6 +232,7 @@ describe("the task text", () => {
       projects: [{ name: "app", repo: "unused", branch: "main", access: "write", network: [] }],
       context: {
         results: [{ taskId: "t0", title: "Investigate", result: "The cause is a typo." }], notes: [{ author: "analyst", text: "Look at line 3.", at: 1 }], directions: [],
+        person: { name: "Maya", about: "Write to me in French." },
         answers: [{ question: "Which branch?", answer: "main", by: "talel", at: 2 }],
         catalog: { agents: [{ name: "worker", description: "Does the work." }], tools: [{ name: "task.note", description: "Writes a note." }], plays: [{ name: "fix-issue", description: "Fixes an issue." }] },
         review: [{ attemptId: "attempt-9", agent: "developer", result: "Fixed it.", toolCalls: [{ tool: "task.note", effect: "read", input: { text: "done" }, output: { id: "n1" }, outcome: "succeeded" }], files: [], diff: { digest: "sha256:x", bytes: 1 } }],
@@ -247,6 +248,7 @@ describe("the task text", () => {
     expect(composeTask({ ...offer, projects: [] }, { work: "/work", out: "/out" })).toContain("/work is empty: this task has no project folder, and a file written there is lost");
     expect(text.replace(/\n\n# Where you are[\s\S]*?(?=\n\n)/u, "")).toBe([
       "[check attempt, round 2]", "# Goal\nFix the bug\n\nMake the test pass.",
+      "# Who asked for this goal\nMaya started it. Below is what they wrote about themselves for every goal they start. Use it for what the goal leaves open, such as the language, the length and the reader; the goal, its directions and what done means win over it.\n\nWrite to me in French.",
       "# Findings of earlier rounds\nThis is round 2. What follows was found by earlier checks of this task, or says why a change of the plan has it done again; each point must be dealt with.\n1. The test still fails.",
       "# Results of the tasks this one waits for\n## Investigate (task t0)\nThe cause is a typo.", "# Shared notes\n- analyst: Look at line 3.",
       "# Answers to earlier questions\n- Question: Which branch?\n  Answer (talel): main",

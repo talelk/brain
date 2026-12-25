@@ -182,6 +182,7 @@ export function assembleContext(gathered: Gathered): Assembly {
   const part = (name: ContextPart, chars: number, count?: number): void => { if (chars > 0) parts.push({ part: name, chars, ...(count === undefined ? {} : { count }) }); };
   part("goal", gathered.task.title.length + gathered.task.goal.length);
   if (context.outcome) part("outcome", [...context.outcome.acceptance.map((one) => one.text), ...context.outcome.constraints, ...context.outcome.deliverables].join("").length, context.outcome.acceptance.length + context.outcome.constraints.length + context.outcome.deliverables.length);
+  part("person", context.person === undefined ? 0 : context.person.name.length + context.person.about.length);
   part("directions", context.directions.reduce((sum, one) => sum + one.text.length, 0), context.directions.length);
   part("documents", (context.documents ?? []).reduce((sum, one) => sum + one.name.length + 64, 0), context.documents?.length ?? 0);
   part("findings", gathered.findings.join("").length, gathered.findings.length);

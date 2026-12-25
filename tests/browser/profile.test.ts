@@ -1,9 +1,9 @@
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import { hear } from "../../apps/governor/src/integrations/telegram-hear";
-import { EMAIL, expect, PASSWORD, test, type Stack } from "./stack";
+import { EMAIL, expect, PASSWORD, signIn, test, type Stack } from "./stack";
 
-/** Linking a chat from the profile (docs/model.md, "Talking to Brain from a chat"), with a Telegram that is only this file. */
+/** What a person keeps on their profile: what agents should know about them (docs/model.md, "What an agent is given"), and the chat they link (docs/model.md, "Talking to Brain from a chat"), with a Telegram that is only this file. */
 const TOKEN = "700123456:an-invented-token-of-no-bot-at-all-0002";
 const shots = process.env["TELEGRAM_SHOTS"];
 const keep = async (page: Page, name: string): Promise<void> => { if (shots) await page.screenshot({ path: `${shots}/${name}-${test.info().project.name}.png`, fullPage: true }); };
@@ -67,4 +67,27 @@ test("a person links their chat from their profile and unlinks it @phone", async
   await page.goto(`${stack.url}/profile?lang=en`);
   await chat.getByRole("button", { name: "Unlink it" }).click();
   await expect(chat.getByRole("button", { name: "Link a chat" })).toBeVisible();
+});
+
+test("a person writes what agents should know about them, and only what changed can be saved @phone", async ({ page, stack }) => {
+  const api = await stack.setUp();
+  await signIn(page, stack);
+  await page.goto(`${stack.url}/profile`);
+  const about = page.getByRole("textbox", { name: "What agents should know about you" });
+  const save = page.getByRole("button", { name: "Save", exact: true });
+  await expect(about).toBeEnabled();
+  await expect(save).toBeDisabled();
+  await about.fill("I sell to banks. Write to me in French, one page at most.");
+  await save.click();
+  await expect.poll(async () => (await api.query("me", {})).about).toBe("I sell to banks. Write to me in French, one page at most.");
+  await expect(save).toBeDisabled();
+  await page.reload();
+  await expect(about).toHaveValue("I sell to banks. Write to me in French, one page at most.");
+  // Every choice of how Brain looks is read whole.
+  for (const group of await page.getByRole("group").or(page.getByRole("radiogroup")).or(page.getByRole("tablist")).all()) expect(await group.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1);
+  await keep(page, "about");
+  // Taken back, it is none.
+  await about.fill("");
+  await save.click();
+  await expect.poll(async () => (await api.query("me", {})).about).toBeUndefined();
 });

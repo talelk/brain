@@ -944,7 +944,7 @@ beyond words, so the same record gives the same text.
 
 | Part | What it holds |
 |---|---|
-| Required | The goal, what done means, the findings of earlier checks and of earlier calls, the answers to its questions, what people said to the goal, today's date in the workspace's time zone, and the form of the final answer. None of it is ever cut |
+| Required | The goal, what done means, what the person who started it says about themselves on their profile, the findings of earlier checks and of earlier calls, the answers to its questions, what people said to the goal, today's date in the workspace's time zone, and the form of the final answer. None of it is ever cut |
 | Earlier work | The results of the tasks it waits for share 48,000 characters, each at least 4,000: short ones are whole, longer ones are cut. For a new round, the agent's own answer of the round before (48,000 characters). Every note of Brain's and the newest 20 notes of agents. For a check, the result under it (12,000 characters; a goal's check shares 60,000 among its tasks) and its first 60 calls |
 | Knowledge | The three entries of memory and documents whose words best match the task's title and goal, a part of each; `memory.search` finds more, and gives an entry whole when it is asked for its name |
 | The workspace | A plan and a set-up are given its agents, tools and Plays; work whose agent adds sub-tasks (`task.create`), its agents; any other attempt none of them (its own tools come with their forms) |
@@ -2845,8 +2845,12 @@ workspace's files (`workspace.fix`) and archive the workspace: an archived one t
 changes. An admin shares a workspace by adding people by email with a role; an address with no
 account gets one, with the name and first password the admin gives.
 
-A person's profile holds their name, their password, whether they get the daily digest and, where this Brain
-has a bot, the chat they talk to it from (Talking to Brain from a chat).
+A person's profile holds their name, their password, whether they get the daily digest, **what agents should
+know about them** and, where this Brain has a bot, the chat they talk to it from (Talking to Brain from a chat).
+What agents should know (their work, their language, how they like results, at most 2,000 characters) is given to
+every agent of the goals they start, in every workspace, for what a goal leaves open: the goal, its directions and
+what done means win over it. Brain shows it to that person only, and what an agent makes of it is read like the rest of
+its work; the audit chain says that it changed, not what it says. A goal a schedule, a trigger or Brain started is given none.
 
 A person's workspaces are grouped as **My workspaces** (those they admin), **Shared with
 me** (those they are a viewer or member of) and **Public workspaces**. A workspace is
@@ -2905,7 +2909,7 @@ Brain at `/users`; everyone else is an instance **member**. A person is `active`
 - **Sign-in log.** A person's detail shows their open sessions, their recent sign-ins and
   failed attempts (from the audit log), and their access: every workspace with the role and
   whether it comes directly or through a group.
-- **Profile.** At `/profile` anyone changes their name and password, sees their sessions,
+- **Profile.** At `/profile` anyone changes their name, what agents should know about them and their password, sees their sessions,
   signs out the others and links or unlinks their chat; language and theme stay a choice of the browser.
 
 Every change above is an audit event written in the same transaction as the change; links are
