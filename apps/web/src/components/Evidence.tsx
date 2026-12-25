@@ -5,7 +5,7 @@ import { artifactUrl, query, useAction, useQuery } from "../data/api";
 import { usePlace } from "../data/session";
 import { t, tn } from "../i18n";
 import { dateTime, show } from "../lib/format";
-import { resultFiles } from "../lib/progress";
+import { resultFiles } from "@brain/contracts/came";
 import { ArtifactDiff } from "./Diff";
 import { Keyed } from "../lib/keyed";
 import { Failure, Loading } from "./ui/states";

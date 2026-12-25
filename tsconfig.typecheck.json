@@ -20,7 +20,8 @@
       "@brain/contracts/startup": ["./packages/contracts/src/startup.ts"],
       "@brain/contracts/private": ["./packages/contracts/src/private.ts"],
       "@brain/contracts/documents": ["./packages/contracts/src/documents.ts"],
-      "@brain/contracts/images": ["./packages/contracts/src/images.ts"]
+      "@brain/contracts/images": ["./packages/contracts/src/images.ts"],
+      "@brain/contracts/came": ["./packages/contracts/src/came.ts"]
     }
   },
   "include": ["packages/contracts/src", "apps/governor/src", "apps/governor/scripts", "apps/runner/src", "apps/launcher/src", "apps/store/src", "apps/mcp/src", "tests", "scripts/*.ts", "vitest.config.ts", "playwright.config.ts"],

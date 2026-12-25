@@ -8,7 +8,7 @@ import { usePlace } from "../data/session";
 import { t } from "../i18n";
 import { titleOf } from "../lib/format";
 import { mayDecide, ofGoal, roleAtLeast } from "../lib/model";
-import { resultFiles } from "../lib/progress";
+import { resultFiles } from "@brain/contracts/came";
 import { writtenOut } from "../lib/answer";
 import { said } from "../lib/said";
 import { ApprovalView } from "./ApprovalView";
