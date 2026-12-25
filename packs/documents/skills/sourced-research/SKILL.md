@@ -46,4 +46,4 @@ What you did not find is said as that: "we found none in the pages we could open
 
 Build the document as soon as the report is written (`client-document` has the way), before you prove or polish: when little of your allowance is left your tools are taken away, and a report without its document is not handed over.
 
-Then run `sources.prove` until it is clean: it opens every page again and looks for the words quoted. For a page that blocks it, find another source, or leave the fact out. Build the document again after the last correction.
+Then run `sources.prove` until it is clean: it opens every page again and looks for the words quoted. For a page that blocks it, find another source, or leave the fact out. A mark you add in a later round, for a page a review asked about, gets its source with its quote in `sources.json` in the same step. Build the document again after the last correction. `sources.prove` clean on the files as you hand them over is the last thing you see, in every round.
