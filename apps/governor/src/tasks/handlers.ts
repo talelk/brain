@@ -36,6 +36,7 @@ import { levelOf } from "../attempts/cleared";
 import { isReplay, json, needOf, replayOf, scopeOf, taskIn, taskOf, TERMINAL, type AttemptRow, type TaskRow } from "./rows";
 import { ACTIVE_ATTEMPT } from "./states";
 import { agentCapsOf, createFromPlay, insertTask, setState, writeOutcome } from "./store";
+import { plainPaths } from "@brain/contracts/came";
 import { schemaProblem } from "@brain/contracts/validate";
 import { COST } from "../sql";
 import { draftsOf } from "../attempts/drafts";
@@ -64,7 +65,7 @@ export const UNMADE = "(t.parent_id IS NULL AND t.state = 'done' AND (SELECT jso
 /** Whether a person accepted a task of this round although its check had not passed: done, never verified. Read along `events_subject`. */
 const waivedOf = (task: string): string => `EXISTS (SELECT 1 FROM events e JOIN checks w ON w.id = json_extract(e.payload_json, '$.checkId') AND w.round = ${task}.round WHERE e.subject = 'task:' || ${task}.id AND e.type = 'task.waived')`;
 /** What the runs of a summary cost, and the models of those that used tokens and report no cost: read in one pass over its usage. */
-const SPENT = `json_object('micro', COALESCE(SUM(${COST}), 0), 'free', json_group_array(DISTINCT u.model) FILTER (WHERE u.input_tokens + u.output_tokens > 0 AND COALESCE(${COST}, 0) = 0))`;
+const SPENT = `json_object('micro', COALESCE(SUM(${COST}), 0), 'tokens', COALESCE(SUM(u.input_tokens + u.output_tokens), 0), 'free', json_group_array(DISTINCT u.model) FILTER (WHERE u.input_tokens + u.output_tokens > 0 AND COALESCE(${COST}, 0) = 0))`;
 const SUMMARY = `SELECT t.*, r.title AS goal_title, r.play AS root_play, COALESCE(who.name, k.name) AS created_by_name,
   (SELECT f.title FROM tasks f WHERE t.created_by LIKE 'heal:%' AND f.id = substr(t.created_by, 6)) AS heals_title,
   (SELECT f.root_id FROM tasks f WHERE t.created_by LIKE 'heal:%' AND f.id = substr(t.created_by, 6)) AS heals_root,
@@ -88,10 +89,10 @@ const supersededOf = (text: string): NonNullable<TaskSummary["supersededBy"]> =>
   return { taskId: event.by, rootId: event.byRoot, state: event.byState, hours: event.hours, at: event.at };
 };
 /** What a summary says of cost: the money priced, and whether a run used tokens of a model the task's files give no price. */
-function costOf(gov: Gov, row: SummaryRow): Pick<TaskSummary, "microUsd" | "unpriced"> {
-  const { micro, free } = JSON.parse(row.spent) as { micro: number; free: Array<string | null> };
+function costOf(gov: Gov, row: SummaryRow): Pick<TaskSummary, "microUsd" | "unpriced" | "tokens"> {
+  const { micro, tokens, free } = JSON.parse(row.spent) as { micro: number; tokens: number; free: Array<string | null> };
   const priced = free.length === 0 ? undefined : pricedModels(manifestOf(gov, row.snapshot_digest));
-  return { microUsd: micro, ...(priced && free.some((model) => model === null || !priced.has(model)) ? { unpriced: true as const } : {}) };
+  return { microUsd: micro, ...(priced && free.some((model) => model === null || !priced.has(model)) ? { unpriced: true as const, ...(micro === 0 ? { tokens } : {}) } : {}) };
 }
 const summary = (gov: Gov, row: SummaryRow): TaskSummary => ({
   id: row.id, workspaceId: row.workspace_id, parentId: row.parent_id, rootId: row.root_id, title: row.title, goalTitle: row.goal_title, agent: row.agent, state: row.state, needs: needOf(row),
@@ -117,12 +118,14 @@ function shorten(text: string, max: number): string {
   const space = cut.lastIndexOf(" ");
   return `${(space > max / 2 ? cut.slice(0, space) : cut).trimEnd()}…`;
 }
-const titleOf = (goal: string): string => shorten((goal.split("\n").find((line) => line.trim() !== "") ?? goal).trim(), 80);
-/** The title of a goal started from a Play: the Play's title and, when it has one, the start of its first text input. */
+/** The first line of a text with words in it, as a title: a path of an agent's own room read as the name of its file. */
+const lineOf = (text: string): string => shorten(plainPaths(text.split("\n").find((line) => line.trim() !== "") ?? "").trim().replace(/\s+/gu, " "), 80);
+const titleOf = (goal: string): string => lineOf(goal) || goal;
+/** The title of a goal started from a Play: the words of its first text input, after the Play's own title where they are too few to say what is done; the Play's title when it was given none. */
 function playTitle(play: PlayFile, inputs: Readonly<Record<string, JsonValue>>): string {
   const first = Object.entries(play.inputs).filter(([, spec]) => spec.type === "string").map(([name]) => inputs[name]).find((value): value is string => typeof value === "string" && value.trim() !== "");
-  const line = (first ?? "").split("\n").find((text) => text.trim() !== "")?.trim().replace(/\s+/gu, " ") ?? "";
-  return line === "" ? play.title : `${play.title}: ${shorten(line, 40)}`;
+  const line = lineOf(first ?? "");
+  return line === "" ? play.title : line.split(" ").length < 4 ? `${play.title}: ${line}` : line;
 }
 
 /** The chain of each goal: one link per task of it that does work of its own (no sub-task), verified when its round's last check passed and nothing of it was waived, and waiting when it is running with no run at a runner. */

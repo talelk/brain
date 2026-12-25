@@ -24,14 +24,14 @@ beforeAll(async () => {
 afterAll(() => harness.close());
 
 describe("task views", () => {
-  it("a goal says who started it, and a goal started from a Play is titled by the Play and its first text input", async () => {
+  it("a goal says who started it, and a goal started from a Play is titled by the words of its first text input", async () => {
     const { taskId } = await member.command("task.create", { workspaceId, play: "fix", inputs: { issue: "The login page  shows\nan error after a reset, always." } });
     const task = await getTask(member, workspaceId, taskId);
-    expect(task).toMatchObject({ title: "Fix an issue: The login page shows", createdByName: "max", goalTitle: "Fix an issue: The login page shows" });
+    expect(task).toMatchObject({ title: "The login page shows", createdByName: "max", goalTitle: "The login page shows" });
     expect(task.subtasks[0]).toMatchObject({ createdByName: "max", goalTitle: task.title, goal: "Fix: The login page  shows\nan error after a reset, always.", waitsFor: [] });
     const long = (await getTask(member, workspaceId, (await member.command("task.create", { workspaceId, play: "fix", inputs: { issue: "x".repeat(100) } })).taskId)).title;
-    expect(long).toBe(`Fix an issue: ${"x".repeat(39)}…`);
-    expect((await getTask(member, workspaceId, (await member.command("task.create", { workspaceId, play: "fix", inputs: { issue: "The login page does not load after the last deploy" } })).taskId)).title).toBe("Fix an issue: The login page does not load after the…");
+    expect(long).toBe(`Fix an issue: ${"x".repeat(79)}…`);
+    expect((await getTask(member, workspaceId, (await member.command("task.create", { workspaceId, play: "fix", inputs: { issue: "The login page does not load after the last deploy" } })).taskId)).title).toBe("The login page does not load after the last deploy");
     expect((await getTask(member, workspaceId, (await member.command("task.create", { workspaceId, play: "signed" })).taskId)).title).toBe("Signed");
     expect((await getTask(member, workspaceId, (await member.command("task.create", { workspaceId, goal: "\nWrite the report\nin two parts" })).taskId)).title).toBe("Write the report");
     expect((await member.query("tasks.list", { workspaceId, rootsOnly: true, limit: 1 })).tasks[0]?.createdByName).toBe("max");

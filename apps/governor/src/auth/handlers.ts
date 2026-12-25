@@ -70,7 +70,8 @@ export function registerAuth({ gov: { registry } }: Governor): void {
 
   registry.query("me", (ctx) => {
     if (!ctx.user) return { user: null, workspaces: [] };
-    return { user: ctx.user, workspaces: visibleWorkspaces(ctx.gov, ctx.user.id), digest: digestOn(ctx.gov, ctx.user.id) };
+    const last = ctx.db.prepare("SELECT workspace_id AS id FROM tasks INDEXED BY tasks_created_by WHERE created_by=? AND parent_id IS NULL ORDER BY rowid DESC LIMIT 1").get(ctx.user.id) as { id: string } | undefined;
+    return { user: ctx.user, workspaces: visibleWorkspaces(ctx.gov, ctx.user.id), digest: digestOn(ctx.gov, ctx.user.id), ...(last ? { startedIn: last.id } : {}) };
   });
 
   registry.command<"member.set", { userId: string; created: boolean }>("member.set", {

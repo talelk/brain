@@ -303,6 +303,8 @@ export interface TaskSummary {
   readonly microUsd: number;
   /** Some of it used a model that has no price and reported no cost: `microUsd` is then the least it cost, and 0 says nothing of it. */
   readonly unpriced?: true;
+  /** Where none of it is priced: the tokens it read and wrote, shown in the place of money. */
+  readonly tokens?: number;
   readonly createdAt: number;
   readonly updatedAt: number;
   readonly finishedAt: number | null;
@@ -1111,9 +1113,10 @@ export interface OverviewGoal {
   /** The goal is done and a change of the workspace's files it proposed was approved and made: what came of it is that change. */
   readonly changed?: true;
   readonly doing: OverviewDoing | null;
-  /** As `TaskSummary.microUsd` and `TaskSummary.unpriced`. */
+  /** As `TaskSummary.microUsd`, `TaskSummary.unpriced` and `TaskSummary.tokens`. */
   readonly microUsd: number;
   readonly unpriced?: true;
+  readonly tokens?: number;
   readonly updatedAt: number;
 }
 /** Something worth saving as a Play or a schedule, found in the history of a workspace with no model (docs/model.md, "Suggestions"). */
@@ -1515,7 +1518,7 @@ export interface CommandOutputs {
 }
 export interface QueryOutputs {
   "setup.status": { readonly setupRequired: boolean };
-  me: { readonly user: User | null; readonly workspaces: readonly WorkspaceSummary[]; /** Whether the person gets the daily digest. */ readonly digest?: boolean };
+  me: { readonly user: User | null; readonly workspaces: readonly WorkspaceSummary[]; /** Whether the person gets the daily digest. */ readonly digest?: boolean; /** The workspace they last started a goal in. */ readonly startedIn?: string };
   "packs.list": { readonly packs: readonly PackInfo[] };
   "pack.files": { readonly files: ReadonlyArray<{ readonly path: string; readonly content: string }> };
   "workspace.get": Workspace;
