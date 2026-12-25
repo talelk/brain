@@ -88,7 +88,7 @@ test("a goal that ended opens on the file that was asked for, with its pages, an
   await page.goto(`${stack.url}/w/starter/tasks/${goal}`);
   // The goal is named by its own words; the Play is said beside it.
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Write the sales report of the third quarter for the meeting, in Word");
-  await expect(page.getByTestId("goal-status").or(page.getByText("Play: Write a report")).first()).toBeVisible();
+  await expect(page.getByTestId("goal-asked")).toContainText("Write the sales report of the third quarter");
 
   const result = page.getByTestId("goal-result");
   const files = result.getByTestId("asked-file");

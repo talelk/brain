@@ -13,6 +13,7 @@ import { TaskDecision } from "./Decision";
 import { Markdown } from "./Markdown";
 import { Answered, Shown } from "./Shown";
 import { Verifications } from "./Verifications";
+import { Opening } from "./Opening";
 import { Keyed } from "../lib/keyed";
 import { Failure, Loading } from "./ui/states";
 import { Icon } from "./ui/Icon";
@@ -138,14 +139,15 @@ export const resultTitle = (task: Pick<Task, "state">): string => (task.state ==
 export const hasResult = (task: Pick<Task, "state" | "result" | "output">): boolean => task.result !== null || task.output !== null || task.state === "failed";
 
 /** What a task came to: its result, that it was skipped, or why it failed with what looks into that. */
-export function ResultText(props: { task: Task }): JSX.Element {
+export function ResultText(props: { task: Task; /** Long words are cut after their opening; a card, a proposed fix and its decision never are. */ brief?: boolean }): JSX.Element {
   const task = (): Task => props.task;
   const skipped = (): boolean => task().state === "done" && task().result === "skipped";
   /** The result is only the step's answer written out: the card shows it, and the words would repeat it. */
   const answerOnly = (): boolean => task().state === "done" && writtenOut(task().result, task().output);
   /** A result that may be the data of a card (the answer of a step, passed up to its goal): the cards decide, and the words are shown if it fits none. */
   const looksLikeData = (): boolean => task().state === "done" && task().output === null && typeof task().result === "string" && /^\s*[[{]/u.test(task().result as string);
-  const words = (): JSX.Element => <Markdown page titled={[resultTitle(task()), "Result"]} text={plainPaths(task().state === "stopped" ? said(task().result ?? "") : task().result ?? "")} />;
+  const cut = (text: JSX.Element): JSX.Element => (props.brief ? <Opening>{text}</Opening> : text);
+  const words = (): JSX.Element => cut(<Markdown page titled={[resultTitle(task()), "Result"]} text={plainPaths(task().state === "stopped" ? said(task().result ?? "") : task().result ?? "")} />);
   const why = (): string => task().result ?? task().attempts.filter((attempt) => attempt.taskId === task().id && attempt.failure).at(-1)?.failure?.detail ?? task().attempts.at(-1)?.failure?.detail ?? t("task.failed.unknown");
   return (
     <Show when={!skipped()} fallback={<p class="t-text text-ink-2">{t("task.skipped")}</p>}>
@@ -161,7 +163,7 @@ export function ResultText(props: { task: Task }): JSX.Element {
             {(output) => <section class="flex flex-col gap-2" aria-label={t("cards.answer")} data-testid="step-answer"><Show when={!answerOnly()}><h3 class="t-meta font-semibold text-ink-3">{t("cards.answer")}</h3></Show><Answered value={output()} play={task().play} step={task().stepId} /></section>}
           </Show>
         </>}>
-        <p class="whitespace-pre-wrap break-words rounded-card bg-bad-soft px-4 py-3 t-text text-bad" dir="auto">{said(why())}</p>
+        {cut(<p class="whitespace-pre-wrap break-words rounded-card bg-bad-soft px-4 py-3 t-text text-bad" dir="auto">{said(why())}</p>)}
         <Show when={task().heal}>{(heal) => <Healing heal={heal()} />}</Show>
       </Show>
     </Show>

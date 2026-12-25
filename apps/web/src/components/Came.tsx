@@ -1,4 +1,4 @@
-import { createMemo, createSignal, For, onCleanup, onMount, Show, type JSX } from "solid-js";
+import { createMemo, createSignal, For, Show, type JSX } from "solid-js";
 import { Button } from "@talelk/newui-atoms";
 import type { ArtifactLink, Check, Task } from "@brain/contracts";
 import { cameOf, pagesOf, plainPaths, resultFiles, reviewsOf } from "@brain/contracts/came";
@@ -8,6 +8,7 @@ import { t, tn } from "../i18n";
 import { bytes, sentenceStart } from "../lib/format";
 import { Keyed } from "../lib/keyed";
 import { Markdown } from "./Markdown";
+import { Opening } from "./Opening";
 import { FileRows, ICONS, Outputs, ZipAll, type OutFile } from "./Outputs";
 import { Preview } from "./Preview";
 import { CheckLine } from "./Records";
@@ -18,27 +19,6 @@ import { Icon } from "./ui/Icon";
 
 const outFile = (file: ArtifactLink): OutFile => ({ name: file.name, bytes: file.bytes, url: artifactUrl(file.digest) });
 const baseOf = (name: string): string => name.split("/").at(-1) ?? name;
-
-/** Something long to read: its opening, and the whole of it when asked for. */
-export function Opening(props: { children: JSX.Element }): JSX.Element {
-  const [whole, setWhole] = createSignal(false);
-  const [cut, setCut] = createSignal(false);
-  let words: HTMLDivElement | undefined;
-  let toggle: HTMLButtonElement | undefined;
-  onMount(() => {
-    // Only what is cut by more than a line is folded: a fold that hides a line hides more than it saves.
-    const measure = new ResizeObserver(() => { if (!whole() && words) setCut(words.offsetHeight > 184); });
-    if (words) measure.observe(words);
-    onCleanup(() => measure.disconnect());
-  });
-  return (
-    // The keyboard may reach a link in what is folded: it is unfolded, so that what has the focus is seen.
-    <div onFocusIn={(event) => { if (event.target !== toggle) setWhole(true); }}>
-      <div class={cut() && !whole() ? "max-h-40 overflow-hidden" : ""} style={cut() && !whole() ? { "mask-image": "linear-gradient(#000 70%, transparent)" } : undefined}><div ref={words}>{props.children}</div></div>
-      <Show when={cut()}><button ref={toggle} type="button" class="link mt-1 t-text font-medium" aria-expanded={whole()} onClick={() => setWhole(!whole())}>{t(whole() ? "cards.less" : "cards.all")}</button></Show>
-    </div>
-  );
-}
 
 /** The verdict of the last review, what it found, and the rounds before it: nothing where no one reviewed the result. */
 export function Reviewed(props: { record: Task }): JSX.Element {

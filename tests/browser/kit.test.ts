@@ -33,7 +33,11 @@ test("the library comes with the first conversation surface or run shown and not
   const library: string[] = [];
   page.on("response", (response) => { if (/\/assets\/.*\.js$/u.test(response.url())) void response.text().then((body) => { if (body.includes("TEXT_MESSAGE_CONTENT")) library.push(response.url()); }, () => undefined); });
   await signIn(page, stack);
-  // Home draws the composer, which asks for the library when the browser is idle; what follows asks for nothing.
+  // Home asks for nothing while nobody writes, and for the library once there are words to say something of; what follows asks for nothing.
+  await page.waitForLoadState("networkidle");
+  await page.waitForTimeout(1500);
+  expect(library).toEqual([]);
+  await page.getByRole("textbox").first().fill("Summarise the tickets of the week");
   await expect.poll(() => library.length, { timeout: 15_000 }).toBeGreaterThan(0);
   // One chunk serves every surface: moving on to the Inbox inside the app asks for nothing again.
   await goTo(page, "Inbox");
@@ -41,7 +45,7 @@ test("the library comes with the first conversation surface or run shown and not
   await page.waitForTimeout(1500);
   expect(library.length).toBe(1);
   library.length = 0;
-  // The frame and a page that draws no conversation never ask for it (Home, the steer box and the Inbox's decisions do, once drawn and idle).
+  // The frame and a page that draws no conversation never ask for it (Home with words in it, the steer box and the Inbox's decisions do, once drawn and idle).
   for (const path of ["/work", "/knowledge"]) {
     await page.goto(`${stack.url}/w/starter${path}`);
     await page.waitForLoadState("networkidle");

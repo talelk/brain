@@ -12,7 +12,8 @@ import { bytes, costOf, count, dateTime, deedText, duration, isolate, money, quo
 import { Ago } from "./ui/Ago";
 import { activeMs, hasEnded, headlineOf, judgesResult, lastDeed, leafSteps, needsOf, nowOf, replanning, segmentOf, paintOf, stepsOf, STRIPED_FROM, tally, underWay, type Step } from "../lib/progress";
 import { goalName, said } from "../lib/said";
-import { CameFiles, Opening, Reviewed } from "./Came";
+import { CameFiles, Reviewed } from "./Came";
+import { Opening } from "./Opening";
 import { KeepCaseButton } from "./Controls";
 import { TaskDecision } from "./Decision";
 import { GoalLimits } from "./GoalLimits";
@@ -279,7 +280,7 @@ function Result(props: { record: Task }): JSX.Element {
   const kept = (): boolean => resultFiles(props.record).length > 0;
   const judged = (): boolean => place.can(directingRole(props.record)) && judgesResult(props.record.needs);
   const part = "border-t border-rule pt-4 first:border-t-0 first:pt-0";
-  const words = (): JSX.Element => <Show when={hasResult(props.record)}><div class={part}><Opening><ResultText task={props.record} /></Opening></div></Show>;
+  const words = (): JSX.Element => <Show when={hasResult(props.record)}><div class={part}><ResultText task={props.record} brief /></div></Show>;
   return (
     <Show when={(hasResult(props.record) || kept() || props.record.pullRequests.length > 0) && !judged()}>
       {/* Where a change was made, what the agent wrote before it was approved is its proposal, no result of the change. */}
@@ -328,7 +329,7 @@ function Understood(props: { record: Task }): JSX.Element {
   /** The words asked. Of a Play nobody gave other words: what the person gave it, each named when there are several, and without any the Play's own description in the page's language. */
   const asked = (): string => {
     const spec = record().play === null ? undefined : place.brief.data()?.snapshot.plays[record().play as string];
-    if (!spec || spec.description !== record().goal) return record().goal;
+    if (!spec || (spec.description || spec.title) !== record().goal) return record().goal;
     const given = Object.entries(record().inputs ?? {}).filter(([, value]) => typeof value !== "string" || value.trim() !== "").map(([name, value]) => [human(spec.translations, ["inputs", name, "description"], spec.inputs[name]?.description || name), typeof value === "string" ? value : JSON.stringify(value)] as const);
     return given.length === 0 ? human(spec.translations, ["description"], record().goal) : given.length === 1 ? given[0]?.[1] ?? "" : given.map(([name, value]) => `${name}\n${value}`).join("\n\n");
   };
