@@ -34,6 +34,7 @@ export const ENVIRONMENT: readonly EnvGroup[] = [
       { name: "BRAIN_SMTP_URL", about: "a mail server for invitations and reset links; without it links are only copied" },
       { name: "BRAIN_SMTP_FROM", about: "the sender of that mail" },
       { name: "BRAIN_SMTP_INSECURE", about: "`1` allows a mail connection without encryption" },
+      { name: "BRAIN_TELEGRAM_TOKEN", about: "the token of this Brain's one Telegram bot, as @BotFather gives it; without it nobody talks to Brain from a chat. Two Brains cannot share a bot" },
       { name: "LOG_LEVEL", fallback: "info", about: "the least level logged: debug, info, warn or error" },
     ],
   },

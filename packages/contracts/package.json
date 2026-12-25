@@ -28,7 +28,8 @@
     "./private": "./src/private.ts",
     "./documents": "./src/documents.ts",
     "./images": "./src/images.ts",
-    "./came": "./src/came.ts"
+    "./came": "./src/came.ts",
+    "./question": "./src/question.ts"
   },
   "dependencies": {
     "ajv": "8.20.0",
