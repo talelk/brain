@@ -3576,6 +3576,13 @@
           },
           "startedIn": {
             "type": "string"
+          },
+          "chat": {
+            "type": "string",
+            "enum": [
+              "linked",
+              "none"
+            ]
           }
         },
         "required": [

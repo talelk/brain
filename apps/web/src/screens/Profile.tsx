@@ -1,4 +1,4 @@
-import { createEffect, createSignal, on, Show, type JSX } from "solid-js";
+import { createEffect, createSignal, on, onCleanup, Show, type JSX } from "solid-js";
 import { Avatar, Button, Switch, TextInput } from "@talelk/newui-atoms";
 import { TabButtons } from "@talelk/newui-molecules";
 import { Section } from "@talelk/newui-organisms";
@@ -29,6 +29,17 @@ export default function ProfileScreen(): JSX.Element {
   /** Whether the daily digest heads the Inbox: one's own, kept on the server. */
   const me = useQuery("me", () => ({}));
   const setDigest = useAction(async (on: boolean) => { await command("profile.set", { digest: on }); me.refetch(); done(t(on ? "profile.digest.on" : "profile.digest.off")); });
+  /** The chat the person talks to Brain from: the address that links one works once, and the page looks whether it was used while it is shown. */
+  const [link, setLink] = createSignal<string>();
+  const linkChat = useAction(async () => setLink((await command("profile.set", { telegram: "link" })).chat));
+  const unlinkChat = useAction(async () => { await command("profile.set", { telegram: "unlink" }); setLink(undefined); me.refetch(); });
+  createEffect(() => {
+    if (link() === undefined) return;
+    if (me.data()?.chat === "linked") return void setLink(undefined);
+    const looking = setInterval(() => me.refetch(), 3000);
+    const over = setTimeout(() => setLink(undefined), 10 * 60_000);
+    onCleanup(() => { clearInterval(looking); clearTimeout(over); });
+  });
   const others = useAction(async () => { const answer = await command("session.revoke", { keepCurrent: true }); done(tn("profile.sessions.ended", answer.revoked)); });
   return (
     <Page width="reading" title={t("profile.title")} description={t("profile.text")}>
@@ -54,6 +65,24 @@ export default function ProfileScreen(): JSX.Element {
               <Switch label={t("profile.digest")} description={t("profile.digest.help")} checked={me.data()?.digest ?? true} disabled={me.data() === undefined || setDigest.busy()} onCheckedChange={(on) => void setDigest.run(on)} data-testid="digest-switch" />
               <Failure error={setDigest.error()} />
             </div>
+            <Show when={me.data()?.chat}>
+              {(chat) => (
+                <div class="border-t border-rule pt-5" id="chat" data-testid="chat">
+                  <div class="flex flex-wrap items-center justify-between gap-3">
+                    <div class="min-w-0 flex-1 basis-56">
+                      <p class="t-text font-medium text-ink">{t("health.delivery.telegram")}</p>
+                      <p class="t-text text-ink-2" role="status">{t(chat() === "linked" ? "profile.chat.linked" : link() ? "profile.chat.once" : "profile.chat.help")}</p>
+                    </div>
+                    <Show when={chat() === "none"} fallback={<Button variant="outline" size="md" loading={unlinkChat.busy()} onClick={() => void unlinkChat.run()}>{t("profile.chat.unlink")}</Button>}>
+                      <Show when={link()} fallback={<Button variant="outline" size="md" loading={linkChat.busy()} onClick={() => void linkChat.run()}>{t("profile.chat.make")}</Button>}>
+                        {(address) => <a class="link t-text font-medium" href={address()} target="_blank" rel="noreferrer">{t("profile.chat.open")}</a>}
+                      </Show>
+                    </Show>
+                  </div>
+                  <Failure error={linkChat.error() ?? unlinkChat.error()} />
+                </div>
+              )}
+            </Show>
           </div>
         </Section>
 

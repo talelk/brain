@@ -243,6 +243,8 @@ export const BrainFile = z.strictObject({
   teams: z.strictObject({ webhook: secretRef, digest: z.boolean().default(true) }).optional(),
   /** Another system told what Teams is told, as signed CloudEvents (docs/model.md, "Systems that follow work"). */
   webhook: z.strictObject({ url: z.string().refine(isRemoteAddress, "must be an http or https address without a password in it"), secret: secretRef }).optional(),
+  /** People may talk to the workspace from their linked chat (docs/model.md, "Talking to Brain from a chat"). */
+  telegram: z.boolean().default(false),
   approvals: z.record(toolName, z.strictObject({ targets: z.array(z.string().min(1)).min(1), per_day: z.int().min(1), until: day })).default({}),
 });
 export type BrainFile = z.infer<typeof BrainFile>;
@@ -254,7 +256,7 @@ export type BrainFile = z.infer<typeof BrainFile>;
  * (its `[outcome]` and its steps' `verify`).
  */
 export const FIX_LOCKED = [
-  "approvals", "github", "git", "teams", "webhook", "platform", "models", "projects", "visibility", "runner_domain",
+  "approvals", "github", "git", "teams", "webhook", "telegram", "platform", "models", "projects", "visibility", "runner_domain",
   "limits.goal_spend_usd", "limits.goal_tokens", "limits.goal_active_time", "limits.goal_elapsed_time", "limits.max_subtasks", "limits.max_depth",
   "retention", "limits.stagnation_tokens", "limits.goal_storage_mb", "limits.archive_after_days", "learning", "data",
 ] as const satisfies ReadonlyArray<keyof SnapshotManifest | `limits.${keyof BrainFile["limits"] & string}`>;
@@ -575,6 +577,8 @@ export interface SnapshotManifest {
   readonly teams: BrainFile["teams"] | null;
   /** Left out when there is none. */
   readonly webhook?: NonNullable<BrainFile["webhook"]>;
+  /** Left out when it takes no part. */
+  readonly telegram?: true;
   readonly approvals: BrainFile["approvals"];
   /** `overridden`: a pack's agent whose prompt the workspace replaced, so its work is no longer the pack's alone. */
   readonly agents: Readonly<Record<string, AgentFile & Sourced & { readonly overridden?: true; readonly prompt: { readonly digest: Digest; readonly bytes: number } }>>;

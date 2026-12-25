@@ -108,12 +108,15 @@ const logOf = (part: Part): string => join(RUN, `${part}.log`);
 const sizeOf = (part: Part): number => (existsSync(logOf(part)) ? statSync(logOf(part)).size : 0);
 const saidSince = (part: Part): string => (existsSync(logOf(part)) ? readFileSync(logOf(part)).subarray(startedAt[part] ?? 0).toString("utf8") : "");
 
+/** The bot's token is the Governor's alone: the other parts start what agents run. */
+const NOT_THEIRS = { BRAIN_TELEGRAM_TOKEN: undefined };
+
 /** Starts a part's bundle on its own, with its output in `<run>/<part>.log`. */
 function startPart(part: Part, env: Record<string, string>): void {
   if (pidOf(part)) { say(`${part}: already running`); return; }
   startedAt[part] = sizeOf(part);
   const log = openSync(logOf(part), "a", 0o600);
-  const child = spawn(process.execPath, [...NODE_FLAGS, bundleOf(part)], { cwd: ROOT, env: { ...RUN_ENV, ...process.env, ...env }, detached: true, stdio: ["ignore", log, log] });
+  const child = spawn(process.execPath, [...NODE_FLAGS, bundleOf(part)], { cwd: ROOT, env: { ...RUN_ENV, ...process.env, ...(part === "governor" ? {} : NOT_THEIRS), ...env }, detached: true, stdio: ["ignore", log, log] });
   closeSync(log);
   child.on("error", (error) => { say(`${part}: could not be started: ${error.message}`); process.exitCode = 1; });
   child.unref();
@@ -300,7 +303,7 @@ async function joinRunner(governor: string, token: string | undefined): Promise<
   const ran = spawnSync(process.execPath, [...NODE_FLAGS, bundleOf("runner")], {
     cwd: ROOT, stdio: "inherit",
     env: {
-      ...RUN_ENV, ...process.env, BRAIN_GOVERNOR_URL: address.origin, BRAIN_RUNNER_STATE_DIR: state, BRAIN_RUNNER_NAME: process.env["BRAIN_RUNNER_NAME"] ?? hostname(), ...(token ? { BRAIN_RUNNER_ENROLL_TOKEN: token } : {}),
+      ...RUN_ENV, ...process.env, ...NOT_THEIRS, BRAIN_GOVERNOR_URL: address.origin, BRAIN_RUNNER_STATE_DIR: state, BRAIN_RUNNER_NAME: process.env["BRAIN_RUNNER_NAME"] ?? hostname(), ...(token ? { BRAIN_RUNNER_ENROLL_TOKEN: token } : {}),
       BRAIN_RUNNER_CAPABILITIES: process.env["BRAIN_RUNNER_CAPABILITIES"] ?? (FIXTURE ? "bash,python3,curl,git" : ["bash", "python3", "curl", "git"].filter(has).join(",")),
       ...(FIXTURE ? { BRAIN_RUNNER_ENGINES: "fixture", BRAIN_RUNNER_FIXTURE_FOR: ENGINE_NAMES.join(",") } : { BRAIN_RUNNER_ENGINES: process.env["BRAIN_ENGINES"] ?? "pi" }),
     },

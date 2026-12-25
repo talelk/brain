@@ -21,6 +21,10 @@ services:
       BRAIN_LOCAL_RUNNER_TOKEN_FILE: /host-run/runner.token
       # GET /metrics answers only to this bearer token, and only to a request that did not come through the proxy (see docs/architecture.md section 9).
       BRAIN_METRICS_TOKEN: ${BRAIN_METRICS_TOKEN}
+    # What only this host is told, such as BRAIN_TELEGRAM_TOKEN: written there by hand (mode 600) and never by the deploy script.
+    env_file:
+      - path: governor.env
+        required: false
     ports:
       - "127.0.0.1:3100:3100"
       - "${BRAIN_BRIDGE_IP}:3100:3100"

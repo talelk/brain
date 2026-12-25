@@ -424,6 +424,10 @@
       ],
       "additionalProperties": false
     },
+    "telegram": {
+      "default": false,
+      "type": "boolean"
+    },
     "approvals": {
       "default": {},
       "type": "object",
