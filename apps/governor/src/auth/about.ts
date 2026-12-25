@@ -10,9 +10,6 @@ export function keepAbout(db: Db, userId: string, about: string): void {
   else setInstance(db, aboutKey(userId), about);
 }
 
-/** Who started a goal and what they say about themselves; undefined for a goal no person started, and for a person who says nothing. */
-export function askerOf(db: Db, createdBy: string): { readonly name: string; readonly about: string } | undefined {
-  const about = aboutOf(db, createdBy);
-  const person = about === undefined ? undefined : db.prepare('SELECT name FROM "user" WHERE id=?').get(createdBy) as { name: string } | undefined;
-  return about === undefined || person === undefined ? undefined : { name: person.name, about };
-}
+/** Who started the goal and what they say about themselves; undefined for a goal no person started, and for a person who says nothing. One read, as it is made for every attempt offered. */
+export const askerOf = (db: Db, goalId: string): { readonly name: string; readonly about: string } | undefined =>
+  db.prepare(`SELECT u.name AS name, i.value AS about FROM tasks t JOIN "user" u ON u.id=t.created_by JOIN instance i ON i.key='about:' || t.created_by WHERE t.id=?`).get(goalId) as { name: string; about: string } | undefined;

@@ -128,7 +128,7 @@ function contextOf(subject: Subject, review: NonNullable<Offered["review"]>, res
   const findings = findingsOf(db, task);
   // The documents people gave the goal, and with the directions this attempt reads: data for it to read, placed by the runner.
   const documents = composed ? givenDocuments(gov, { id: task.root_id, workspace_id: task.workspace_id }, new Set(directions.map((note) => note.id))) : [];
-  const person = composed ? askerOf(db, taskOf(db, task.root_id).created_by) : undefined;
+  const person = composed ? askerOf(db, task.root_id) : undefined;
   const words = composed ? [...wordsOf(`${task.title} ${task.goal}`)].join(" ") : "";
   const memory = searchMemory(gov, attempt.workspace_id, words, MEMORY_HITS).map(({ name, title, text }) => ({ name, title, text }));
   const rest = {
