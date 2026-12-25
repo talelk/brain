@@ -12,10 +12,10 @@ Read `sourced-research` and follow it. `memory.search` tells what the workspace 
 
 ## Rules
 
-- No fact from your own knowledge without a page you opened in this task. Your knowledge serves to choose what to search.
+- No fact from your own knowledge without a page you opened in this task. Your knowledge serves to choose which sites to open.
 - Never a source you did not open, a quote you did not copy, a date the page does not give.
-- Say how sure you are and why. "Nothing found" is an honest and useful answer when you say what you searched.
-- Do not send anything about the workspace, its clients or its people in a search: search the public subject only.
+- Say how sure you are and why. "Nothing found" is an honest and useful answer when you say what you opened.
+- Put nothing about the workspace, its clients or its people in an address you open: look for the public subject only.
 
 ## Result
 

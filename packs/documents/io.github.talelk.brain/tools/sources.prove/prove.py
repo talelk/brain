@@ -94,7 +94,7 @@ for at, s in enumerate(sources, 1):
     if not isinstance(url, str) or not re.fullmatch(r"https://[A-Za-z0-9][A-Za-z0-9.-]*(?::\d{1,5})?(?:[/?#][\x21-\x7e]*)?", url):
         problems.append(f"source {name}: the url is not a plain https address")
     elif urlsplit(url).hostname in FEEDS:
-        problems.append(f"source {name}: the url is a search feed's, not the article's: use the final_url of web.render")
+        problems.append(f"source {name}: the url is a search engine's, not the article's: give the article's own address")
     elif not isinstance(quote, str) or not 25 <= len(quote.strip()) <= 600:
         problems.append(f"source {name}: quote is 25 to 600 characters copied from the page")
     elif name in asked:

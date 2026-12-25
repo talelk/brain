@@ -9,7 +9,7 @@ conventions the pack files rely on, so the code that loads and runs them matches
 
 | Pack | Requires | Agents | Tools | Plays |
 |---|---|---|---|---|
-| `base` | | planner, checker, worker, workspace-builder, workspace-healer, distiller, optimizer, answerer, grill-partner, translator-fr-ar | doc.extract, doc.build, deck.build, doc.pages, chart.make, sheet.build, sheet.calc, task.create, task.note, task.ask, task.wait, memory.search, memory.propose, git.open-pr, message.send, workspace.fix, workspace.stats, goal.list, goal.get, goal.propose, goal.show, history.describe, history.search, history.read, news.search, web.fetch, web.render | hello, set-up, ask, optimize (weekly, shipped paused) |
+| `base` | | planner, checker, worker, workspace-builder, workspace-healer, distiller, optimizer, answerer, grill-partner, translator-fr-ar | doc.extract, doc.build, deck.build, doc.pages, chart.make, sheet.build, sheet.calc, task.create, task.note, task.ask, task.wait, memory.search, memory.propose, git.open-pr, message.send, workspace.fix, workspace.stats, goal.list, goal.get, goal.propose, goal.show, history.describe, history.search, history.read, web.fetch, web.render | hello, set-up, ask, optimize (weekly, shipped paused) |
 | `software-factory` | base | analyst, developer, reviewer, release-manager, triager, doc-writer, security-reviewer | github.issue-read, github.issue-comment, github.label, github.pr-status | fix-issue, build-feature, review-pull-request, dependency-check, triage-new-issues |
 | `sre` | base | sre-operator, incident-analyst, evaluator | host.status, host.logs, host.disk, host.cert-expiry, host.backup-status, http.check, host.restart, host.redeploy | keep-healthy, incident-triage, weekly-report |
 | `platform` | base | capitalizer, syncer | platform.workspaces, platform.tasks, platform.task, platform.file, platform.repeats, platform.tool-drift | capitalize, sync-tools |
@@ -171,7 +171,7 @@ own check rounds (`review_by`, `max_rounds`). A step that lists a `for_each` ste
 `after` waits for every copy and receives every copy's result in its context. An empty
 or missing list creates no copies and the step is `done` with result `skipped`.
 
-Used three times. `research` searches the parts its `plan` lists; the others are both `for_each = "steps.plan.result.tasks"` with `{{item.title}}` and
+Used three times. `research` works on the parts its `plan` lists; the others are both `for_each = "steps.plan.result.tasks"` with `{{item.title}}` and
 `{{item.goal}}`: in `build-feature` the items are the planner's tasks (their `agent` and
 `after` fields are ignored because the step fixes the agent), in `migrate-modules` the
 modules `legacy-analyst` lists.
@@ -326,7 +326,6 @@ docs/model.md, "Evaluation cases"): Test replays them, and a release asks for a 
 | `register.prove` (presales) | `requirements`* (the analysis's), `register`* (an .xlsx under /out) | `{"clean", "expected", "rows", "to_complete", "problems"}`: a row, answered, per requirement; a range of codes asks for one each |
 | `chart.make` (base) | `data`* (CSV or JSON), `type` (bar, barh, line, pie, scatter), `name`, `title`, `x`, `y`, `xlabel`, `ylabel` | `{"png", "svg", "rows", "series"}` in /out; needs matplotlib, Arabic labels use arabic-reshaper and python-bidi |
 | `sheet.build` (base) | `data`* (CSV or JSON), `name` (path in /out), `sheet` | `{"path", "rows", "columns"}`; a styled, frozen, filtered header; needs openpyxl |
-| `news.search` (base) | `query`*, `language` (fr), `country`, `days` (1 to 3650), `max` (1 to 60, default 25), `sort` (relevance, date) | `{"query", "results": [{"title", "source", "date", "snippet", "url", "open_with"}], "unanswered"}`; hosts `news.google.com` and `www.bing.com`, no account. **Both feeds are offered for personal, non-commercial use only**: give the tool to an agent only where that holds. No agent has it but `researcher` |
 | `web.render` (base) | `url`* (https only), `max_chars` (1 to 20000, default 8000), `wait_ms` (0 to 15000, default 3000) | `{"url", "final_url", "status", "title", "text", "links": [{"text", "href"}], "truncated"}`; needs chromium and playwright in the sandbox image |
 | `osv.query` (security) | `ecosystem`*, `name`*, `version`* | `{"vulnerabilities": [{"id", "summary", "severity", "fixed_in"}]}`, the last two when OSV gives them; host `api.osv.dev` |
 | `github.issue-read`, `github.pr-status` (software-factory) | repository and number | issue or pull request state; token from secret `github`, host `api.github.com` |

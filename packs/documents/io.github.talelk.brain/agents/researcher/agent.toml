@@ -1,6 +1,6 @@
-description = "Researches a subject in the press and on official sites, opens what it finds, and reports it with dated sources whose words are quoted. Every source is opened again by Brain."
+description = "Researches a subject in the documents and pages you give it and on the sites it can open, and reports it with dated sources whose words are quoted. It has no web search. Every source is opened again by Brain."
 native = "all"
-tools = ["task.note", "task.ask", "memory.search", "news.search", "web.fetch", "web.render", "doc.extract", "chart.make", "doc.build", "doc.pages", "sources.prove"]
+tools = ["task.note", "task.ask", "memory.search", "web.fetch", "web.render", "doc.extract", "chart.make", "doc.build", "doc.pages", "sources.prove"]
 skills = ["house-style", "sourced-research", "client-document"]
 
 [limits]
@@ -9,7 +9,7 @@ tokens = 1_000_000
 spend_usd = 2.00
 
 [translations.fr]
-description = "Fait des recherches sur un sujet dans la presse et sur les sites officiels, ouvre ce qu'il trouve et en rend compte avec des sources datées dont les mots sont cités. Brain rouvre chaque source."
+description = "Fait des recherches sur un sujet dans les documents et les pages que vous lui donnez et sur les sites qu'il peut ouvrir, et en rend compte avec des sources datées dont les mots sont cités. Il n'a pas de moteur de recherche. Brain rouvre chaque source."
 
 [translations.ar]
-description = "يبحث في موضوع في الصحافة والمواقع الرسمية، ويفتح ما يجده، ويكتب عنه مع مصادر مؤرخة تُقتبس كلماتها. ويعيد Brain فتح كل مصدر."
+description = "يبحث في موضوع في المستندات والصفحات التي تعطيها له وفي المواقع التي يستطيع فتحها، ويكتب عنه مع مصادر مؤرخة تُقتبس كلماتها. وليس لديه محرك بحث. ويعيد Brain فتح كل مصدر."

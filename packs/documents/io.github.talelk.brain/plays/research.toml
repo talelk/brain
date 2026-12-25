@@ -1,19 +1,19 @@
 title = "Research a subject with sources"
-description = "From a question to a sourced report: the question is split, each part is searched in the press and on official sites, and code opens every cited source again to find the words quoted."
+description = "From a question, with the documents and addresses you give, to a sourced report: the question is split, each part is looked for in them and on the sites that can be opened, and code opens every cited source again to find the words quoted. There is no web search."
 
 [inputs.question]
 type = "string"
 required = true
-description = "What you want to know, about which country or market and period, and what it is for."
+description = "What you want to know, about which country or market and period, and what it is for. Give the addresses of the pages and sites you know, or attach the documents: there is no web search."
 
 [[step]]
 id = "plan"
 agent = "researcher"
 outputs.parts = { type = "array", items = { type = "object" }, required = true }
 goal = """
-Split this question into 2 to 4 parts that can be searched separately and together answer it. No fact belongs to two \
-parts: others search them at the same time. Search a little first, to know the names and words of the subject. Each part is an object with `title` and `goal`: what to find, the actors and \
-words to search, the languages, and where else to look.
+Split this question into 2 to 4 parts that can be worked on separately and together answer it. No fact belongs to two \
+parts: others work on them at the same time. Open a few pages first, to know the names and words of the subject. Each part is an object with `title` and `goal`: what to find, the actors, and \
+the documents, pages and sites to open.
 
 The question:
 {{question}}"""
@@ -25,8 +25,8 @@ agent = "researcher"
 for_each = "steps.plan.result.parts"
 goal = """
 Find what is known on this part of a research, as `sourced-research` says. Answer with the findings: one line a fact, with \
-its source (title, publisher, date, the article's own address) and, under it, the exact quote. End with what you searched \
-for and did not find. Write no report.
+its source (title, publisher, date, the article's own address) and, under it, the exact quote. End with what you looked \
+for and did not find, and the sites you could not open. Write no report.
 
 The part: {{item.title}}
 {{item.goal}}
@@ -59,10 +59,10 @@ target_score = 0.8
 
 [translations.fr]
 title = "Faire une recherche avec des sources"
-description = "D'une question à un rapport sourcé : la question est découpée, chaque partie est cherchée dans la presse et sur les sites officiels, et le code rouvre chaque source citée pour y retrouver les mots cités."
-inputs.question.description = "Ce que vous voulez savoir, sur quel pays ou marché et quelle période, et à quoi cela servira."
+description = "D'une question à un rapport sourcé : la question est découpée, chaque partie est cherchée dans les documents et adresses que vous donnez et sur les sites qui peuvent être ouverts, et le code rouvre chaque source citée pour y retrouver les mots cités. Il n'y a pas de moteur de recherche."
+inputs.question.description = "Ce que vous voulez savoir, sur quel pays ou marché et quelle période, et à quoi cela servira. Donnez les adresses des pages et sites que vous connaissez, ou joignez les documents : il n'y a pas de moteur de recherche."
 
 [translations.ar]
 title = "البحث في موضوع مع المصادر"
-description = "من سؤال إلى تقرير موثّق بالمصادر: يُقسّم السؤال، ويُبحث في كل جزء في الصحافة والمواقع الرسمية، ويعيد الكود فتح كل مصدر مذكور ليجد الكلمات المقتبسة."
-inputs.question.description = "ما تريد معرفته، وعن أي بلد أو سوق وأي فترة، ولأي غرض."
+description = "من سؤال إلى تقرير موثّق بالمصادر: يُقسّم السؤال، ويُبحث في كل جزء في المستندات والعناوين التي تعطيها وفي المواقع التي يمكن فتحها، ويعيد الكود فتح كل مصدر مذكور ليجد الكلمات المقتبسة. ولا يوجد محرك بحث."
+inputs.question.description = "ما تريد معرفته، وعن أي بلد أو سوق وأي فترة، ولأي غرض. أعطِ عناوين الصفحات والمواقع التي تعرفها، أو أرفق المستندات: لا يوجد محرك بحث."
